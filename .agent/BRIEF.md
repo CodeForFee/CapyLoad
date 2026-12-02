@@ -20,8 +20,9 @@ MV3 extension in plain JS. reqwest 0.13 + rustls, SQLite, librqbit, suppaftp, ru
 - Windows 10/11 x64 (ARM64 build too). No 32-bit.
 - No throttling by us: speed limiter exists, off by default. Self-tunes to disk, RAM, CPU and network.
 - Never corrupt a file: validate Content-Range and ETag, checkpoint only flushed bytes.
-- Budgets: installer <= 10 MB, tray RAM <= 30 MB, window RAM <= 180 MB, idle CPU ~0.
-- yt-dlp / ffmpeg / JS runtime are fetched on demand, with consent and SHA-256 check. Never bundled.
+- Budgets: tray RAM <= 30 MB, window RAM <= 180 MB, idle CPU ~0.
+- yt-dlp, ffmpeg and QuickJS ship in the installer (user's decision, 2026-12-03): install once, everything works.
+  `pnpm tools` fills src-tauri/tools with hash-pinned copies; yt-dlp refreshes itself when extraction fails.
 - No push or publish without the user asking.
 
 ## Non-goals

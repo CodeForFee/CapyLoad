@@ -4,3 +4,4 @@ node_modules
 /src-tauri/gen
 *.capy
 *.capy.json
+/src-tauri/tools

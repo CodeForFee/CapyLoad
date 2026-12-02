@@ -5,12 +5,12 @@ mod system;
 
 use capy_engine::queue::{Add, Event, Item, Live, Manager, Settings};
 use capy_engine::link::{self, Kind};
-use capy_engine::{Stats, http, peek, site, tools, torrent};
+use capy_engine::{http, peek, site, torrent};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::{Relaxed, SeqCst}};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -99,27 +99,13 @@ async fn zip_list(id: i64, m: Mgr<'_>) -> Res<Vec<peek::Entry>> {
 }
 
 #[tauri::command]
-fn tools_status(m: Mgr) -> Vec<tools::ToolStatus> {
-    m.tools.status()
+async fn net_check() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(system::autotuning_problem).await.ok()?
 }
 
-/// Only ever called from the consent dialog.
 #[tauri::command]
-async fn tools_install(names: Vec<String>, app: AppHandle, m: Mgr<'_>) -> Res<()> {
-    for n in names {
-        let st = Arc::new(Stats::default());
-        let (app, st2, n2) = (app.clone(), st.clone(), n.clone());
-        let beat = tauri::async_runtime::spawn(async move {
-            loop {
-                let _ = app.emit("tool", (&n2, st2.received.load(Relaxed), st2.total.load(Relaxed)));
-                tokio::time::sleep(Duration::from_millis(250)).await;
-            }
-        });
-        let r = m.tools.install(&n, &st).await.map_err(msg);
-        beat.abort();
-        r?;
-    }
-    Ok(())
+fn net_fix() -> Res<()> {
+    system::fix_autotuning().map_err(msg)
 }
 
 #[tauri::command]
@@ -263,8 +249,8 @@ fn main() {
             site_list,
             scan_page,
             zip_list,
-            tools_status,
-            tools_install,
+            net_check,
+            net_fix,
             add,
             pause,
             resume,

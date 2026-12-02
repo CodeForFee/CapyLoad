@@ -1,0 +1,15 @@
+CapyLoad ships these programs unchanged, in the "tools" folder, and runs them as separate processes.
+
+yt-dlp 2026.11.23
+  https://github.com/yt-dlp/yt-dlp  (source: the release tag of the same name)
+  The Windows executable contains GPLv3+ code; as distributed it is licensed under the GNU GPL v3 or later.
+  https://www.gnu.org/licenses/gpl-3.0.html
+
+FFmpeg 9.1, "essentials" build by gyan.dev
+  https://www.gyan.dev/ffmpeg/builds/  (source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz)
+  Licensed under the GNU GPL v3.
+  https://www.gnu.org/licenses/gpl-3.0.html
+
+QuickJS-NG 0.18.0
+  https://github.com/quickjs-ng/quickjs
+  MIT License.

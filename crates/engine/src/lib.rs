@@ -50,7 +50,7 @@ pub enum Error {
     Net(#[from] reqwest::Error),
     #[error("disk: {0}")]
     Io(#[from] std::io::Error),
-    #[error("this needs {0}, which is not installed yet")]
+    #[error("{0} is missing; please reinstall CapyLoad")]
     NeedTool(&'static str),
     /// Connection trouble outside HTTP; worth retrying.
     #[error("network: {0}")]

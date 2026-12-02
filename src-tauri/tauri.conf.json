@@ -40,7 +40,9 @@
       }
     },
     "resources": {
-      "../extension": "extension"
+      "../extension": "extension",
+      "tools": "tools",
+      "THIRD_PARTY.txt": "tools/THIRD_PARTY.txt"
     }
   }
 }

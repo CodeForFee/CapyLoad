@@ -31,7 +31,7 @@
         {#if total}<span>{pct.toFixed(1)}%</span><span>{t('left', duration((total - done) / live.speed))}</span>{/if}
         <span>{t('conns', live.conns)}</span>
       {:else if item.status === 'error'}
-        <span class="err clip">{item.changed ? t('changedMsg') : item.need ? t('needTool', item.need) : item.error}</span>
+        <span class="err clip">{item.changed ? t('changedMsg') : item.error}</span>
       {:else}
         <span>{t(item.status)}</span>
         {#if item.status === 'done'}<span>{new Date(item.finished * 1000).toLocaleString(app.settings.lang)}</span><span>{t(typeOf(item))}</span>

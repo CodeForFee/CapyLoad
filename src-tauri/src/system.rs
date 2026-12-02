@@ -9,6 +9,7 @@ use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
 use windows_sys::Win32::System::Power::SetSuspendState;
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW};
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG, RegisterClassW, WM_CLIPBOARDUPDATE,
     WNDCLASSW,
@@ -33,6 +34,34 @@ pub fn set_autostart(on: bool) -> io::Result<()> {
         }
     };
     if r == 0 { Ok(()) } else { Err(io::Error::from_raw_os_error(r as i32)) }
+}
+
+fn system32(exe: &str) -> Option<std::path::PathBuf> {
+    Some(std::path::Path::new(&std::env::var_os("SystemRoot")?).join("System32").join(exe))
+}
+
+/// Windows can be told to keep TCP receive windows small, which caps every single connection.
+/// Returns the level when it is anything but normal.
+pub fn autotuning_problem() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let exe = system32(r"WindowsPowerShell\v1.0\powershell.exe")?;
+    let out = std::process::Command::new(exe)
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg("(Get-NetTCPSetting -SettingName Internet -ErrorAction Stop).AutoTuningLevelLocal")
+        .creation_flags(0x0800_0000)
+        .output()
+        .ok()?;
+    let level = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    ["Disabled", "HighlyRestricted", "Restricted"].contains(&level.as_str()).then_some(level)
+}
+
+/// Put it back to the Windows default. Windows itself asks for administrator rights first.
+pub fn fix_autotuning() -> io::Result<()> {
+    let exe = system32("netsh.exe").ok_or_else(|| io::Error::other("no SystemRoot"))?;
+    let (verb, file) = (wide("runas"), wide(&exe.to_string_lossy()));
+    let args = wide("interface tcp set global autotuninglevel=normal");
+    let r = unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), args.as_ptr(), null(), 0) };
+    if r as usize > 32 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
 pub fn power(action: &str) {

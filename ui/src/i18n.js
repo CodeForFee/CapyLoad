@@ -19,10 +19,9 @@ const vi = {
   sLang: 'Ngôn ngữ', sTheme: 'Giao diện', system: 'Theo hệ thống', dark: 'Tối', light: 'Sáng', sNotify: 'Thông báo khi tải xong', general: 'Chung', net: 'Mạng',
   kind_http: 'Tệp', kind_ftp: 'FTP', kind_sftp: 'SFTP', kind_hls: 'Video HLS', kind_site: 'Trang video', kind_torrent: 'Torrent', kind_metalink: 'Metalink',
   asVideo: 'Tìm video trong trang này', scan: 'Quét link tệp trong trang', noLinks: 'Không thấy link tệp nào trong trang.', quality: 'Chất lượng', best: 'Chất lượng cao nhất', audioOnly: 'Chỉ lấy âm thanh',
-  subs: 'Kèm phụ đề', playlist: 'Xem danh sách phát', zip: 'Nội dung tệp ZIP', tools: 'Công cụ video', toolsHint: 'Chỉ cần cho trang video và ghép hình với tiếng. Tải từ nguồn chính thức, có kiểm tra SHA-256.',
-  install: 'Cài', installAll: 'Cài tất cả', installed: 'Đã có', update: 'Cập nhật', needTool: 'Cần {0} để tải mục này.',
+  subs: 'Kèm phụ đề', playlist: 'Xem danh sách phát', zip: 'Nội dung tệp ZIP',
   sAuto: 'Khởi động cùng Windows (chạy ở khay)', sClip: 'Hỏi tải khi sao chép link tệp', sSeed: 'Tỉ lệ chia sẻ torrent rồi dừng', sNics: 'Dùng nhiều card mạng (IP)', sNicsHint: 'Địa chỉ IP của từng card, cách nhau dấu phẩy. Để trống để Windows chọn.',
-  sDoh: 'Tra tên miền mã hóa (DNS over HTTPS)', sTime: 'Hẹn giờ', sSched: 'Chỉ tải trong khung giờ', sFrom: 'Từ', sTo: 'Đến', sDone: 'Khi tải xong hết (một lần)', doNothing: 'Không làm gì', sleep: 'Cho máy ngủ', shutdown: 'Tắt máy sau 1 phút',
+  sDoh: 'Tra tên miền mã hóa (DNS over HTTPS)', sTcp: 'Windows đang giới hạn tốc độ từng kết nối (TCP autotuning: {0}).', sTcpFix: 'Bật lại (cần quyền quản trị)', sTime: 'Hẹn giờ', sSched: 'Chỉ tải trong khung giờ', sFrom: 'Từ', sTo: 'Đến', sDone: 'Khi tải xong hết (một lần)', doNothing: 'Không làm gì', sleep: 'Cho máy ngủ', shutdown: 'Tắt máy sau 1 phút',
 };
 const en = {
   all: 'All', running: 'Downloading', queued: 'Waiting', paused: 'Paused', done: 'Finished', error: 'Failed',
@@ -45,9 +44,8 @@ const en = {
   sLang: 'Language', sTheme: 'Appearance', system: 'Match system', dark: 'Dark', light: 'Light', sNotify: 'Notify when a download finishes', general: 'General', net: 'Network',
   kind_http: 'File', kind_ftp: 'FTP', kind_sftp: 'SFTP', kind_hls: 'HLS video', kind_site: 'Video page', kind_torrent: 'Torrent', kind_metalink: 'Metalink',
   asVideo: 'Find the video on this page', scan: 'Scan page for file links', noLinks: 'No file links on this page.', quality: 'Quality', best: 'Best quality', audioOnly: 'Audio only',
-  subs: 'With subtitles', playlist: 'Show playlist', zip: 'Inside this ZIP', tools: 'Video tools', toolsHint: 'Only needed for video pages and for joining picture and sound. Official sources, SHA-256 verified.',
-  install: 'Install', installAll: 'Install all', installed: 'Installed', update: 'Update', needTool: 'This needs {0}.',
+  subs: 'With subtitles', playlist: 'Show playlist', zip: 'Inside this ZIP',
   sAuto: 'Start with Windows (in the tray)', sClip: 'Offer to download copied file links', sSeed: 'Torrent share ratio, then stop', sNics: 'Use several network cards (IPs)', sNicsHint: 'IP address of each card, separated by commas. Empty lets Windows choose.',
-  sDoh: 'Encrypted name lookup (DNS over HTTPS)', sTime: 'Schedule', sSched: 'Only download between', sFrom: 'From', sTo: 'To', sDone: 'When everything is finished (once)', doNothing: 'Do nothing', sleep: 'Sleep', shutdown: 'Shut down after 1 minute',
+  sDoh: 'Encrypted name lookup (DNS over HTTPS)', sTcp: 'Windows is limiting each connection (TCP autotuning: {0}).', sTcpFix: 'Restore default (administrator)', sTime: 'Schedule', sSched: 'Only download between', sFrom: 'From', sTo: 'To', sDone: 'When everything is finished (once)', doNothing: 'Do nothing', sleep: 'Sleep', shutdown: 'Shut down after 1 minute',
 };
 export const langs = { vi, en };

@@ -43,8 +43,6 @@ pub struct Item {
     pub subs: bool,
     /// Torrent: chosen file indices.
     pub files: Option<Vec<usize>>,
-    /// A missing helper the user can install.
-    pub need: Option<String>,
     pub mirrors: Vec<String>,
     pub dir: PathBuf,
     pub name: Option<String>,
@@ -245,7 +243,7 @@ impl Manager {
             idle: tokio::sync::Notify::new(),
             rt: tokio::runtime::Handle::current(),
             torrents: Torrents::default(),
-            tools: Tools { dir: db.with_file_name("tools") },
+            tools: Tools::new(db.with_file_name("tools")),
             known_hosts: db.with_file_name("known_hosts"),
         }))
     }
@@ -388,7 +386,6 @@ impl Manager {
             if matches!(i.status, Status::Paused | Status::Error) {
                 i.status = Status::Queued;
                 i.error = None;
-                i.need = None;
                 i.restart = restart;
                 i.changed = false;
             }
@@ -584,9 +581,6 @@ impl Manager {
                 Err(e) => {
                     i.status = Status::Error;
                     i.changed = matches!(e, Error::RemoteChanged);
-                    if let Error::NeedTool(t) = e {
-                        i.need = Some(t.into());
-                    }
                     i.error = Some(e.to_string());
                 }
             }

@@ -1,9 +1,13 @@
 <script>
   import { open } from '@tauri-apps/plugin-dialog';
-  import { app, saveSettings, t } from './state.svelte.js';
+  import { invoke } from '@tauri-apps/api/core';
+  import { app, run, saveSettings, t } from './state.svelte.js';
   import Dialog from './Dialog.svelte';
   let s = $state({ ...app.settings });
   let mb = $state(app.settings.limit / 1048576);
+
+  let slowTcp = $state('');
+  invoke('net_check').then((l) => (slowTcp = l ?? ''), () => {});
 
   async function pick() {
     const d = await open({ directory: true, defaultPath: s.dir });
@@ -38,6 +42,9 @@
     <label>{t('sNics')}<input bind:value={s.localAddrs} placeholder="192.168.1.5, 10.0.0.7" title={t('sNicsHint')} spellcheck="false" /></label>
   </div>
   <label class="row"><input type="checkbox" bind:checked={s.doh} />{t('sDoh')}</label>
+  {#if slowTcp}
+    <div class="warn" role="alert"><span>{t('sTcp', slowTcp)}</span><button type="button" onclick={() => run('net_fix')}>{t('sTcpFix')}</button></div>
+  {/if}
   <div class="dim">{t('sConnHint')} {t('sLimitHint')}</div>
 
   <h3>{t('sTime')}</h3>
@@ -54,8 +61,6 @@
     <label>{t('sTheme')}<select bind:value={s.theme}>{#each ['system', 'dark', 'light'] as th}<option value={th}>{t(th)}</option>{/each}</select></label>
   </div>
   <div class="foot">
-    <button type="button" class="ghost" onclick={() => (app.dialog = { kind: 'tools' })}>{t('tools')}</button>
-    <span class="gap"></span>
     <button type="button" class="ghost" onclick={() => (app.dialog = null)}>{t('cancel')}</button>
     <button class="primary">{t('save')}</button>
   </div>
@@ -64,6 +69,6 @@
 <style>
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .sched { display: grid; grid-template-columns: 1fr 110px 110px; gap: 10px; align-items: center; }
+  .warn { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; color: var(--bad); }
   h3 { margin: 6px 0 -4px; font-size: 13px; font-weight: 600; color: var(--yuzu); }
-  .gap { flex: 1; }
 </style>

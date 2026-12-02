@@ -7,7 +7,7 @@ const item = (id, name, status, done, total, extra = {}) => ({
   error: null, changed: false, created: 1796000000 + id, finished: status === 'done' ? 1796000900 + id : 0, ...extra,
 });
 let items = [
-  item(0, 'Phim tài liệu', 'error', 0, 0, { kind: 'site', need: 'yt-dlp', error: 'x' }),
+  item(0, 'Phim tài liệu', 'paused', 0, 0, { kind: 'site' }),
   item(1, 'ubuntu-26.04-desktop-amd64.iso', 'running', 2.1 * GB, 6.2 * GB),
   item(2, 'Bài giảng Giải tích 2 - buổi 14.mp4', 'running', 0.4 * GB, 0.9 * GB),
   item(3, 'blender-5.1-windows-x64.msi', 'paused', 0.12 * GB, 0.41 * GB),
@@ -22,7 +22,7 @@ const settings = {
   seedRatio: 1, doh: false, localAddrs: '', autostart: false, clipboard: false, schedule: false, startAt: '01:00', stopAt: '06:00', whenDone: '', lang: 'vi', theme: 'system', notify: true,
 };
 const handlers = {
-  tools_status: () => [{ name: 'yt-dlp', installed: false, source: 'github.com/yt-dlp/yt-dlp', approx_mb: 24 }, { name: 'ffmpeg', installed: true, source: 'gyan.dev/ffmpeg', approx_mb: 120 }],
+  net_check: () => null,
   zip_list: () => [{ name: 'a/b.txt', size: 5 }],
   site_list: () => [{ url: 'https://y/1', title: 'Tập 1' }, { url: 'https://y/2', title: 'Tập 2' }],
   boot: () => ({ items, settings, version: '0.1.0' }),

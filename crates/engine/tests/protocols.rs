@@ -5,7 +5,6 @@ mod server;
 
 use aes::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
 use capy_engine::queue::{Add, Item, Manager, Status};
-use capy_engine::tools::Tools;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, atomic::AtomicUsize, atomic::Ordering::SeqCst};
@@ -422,27 +421,25 @@ async fn torrent_from_a_local_seeder() {
         || std::fs::read(e.dir.join("dl/pack/b.bin")).unwrap() != data(500_000), "unselected file was downloaded");
 }
 
-/// yt-dlp and ffmpeg are optional: without them the item says what is missing instead of failing oddly.
+/// A damaged installation says what is missing instead of failing oddly.
 #[tokio::test(flavor = "multi_thread")]
 async fn missing_tools_are_named() {
     let e = Env::new("tools");
-    let t = Tools { dir: e.dir.join("tools") };
-    if t.ytdlp().is_err() {
-        let i = e.get("https://www.youtube.com/watch?v=x".into()).await;
-        assert_eq!(i.need.as_deref(), Some("yt-dlp"), "{i:?}");
+    if std::env::var_os("CAPYLOAD_TOOLS").is_some() {
+        return;
     }
+    let i = e.get("https://www.youtube.com/watch?v=x".into()).await;
+    assert!(i.error.as_deref().unwrap_or("").contains("yt-dlp is missing"), "{i:?}");
     let (port, st) = server::start(0, HashMap::new()).await;
     st.files.lock().unwrap().insert(
         "/v.m3u8".into(),
         b"#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"x\",DEFAULT=YES,URI=\"a.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO=\"a\"\nv2.m3u8\n".to_vec(),
     );
-    if t.ffmpeg().is_err() {
-        let i = e.get(format!("http://127.0.0.1:{port}/v.m3u8")).await;
-        assert_eq!(i.need.as_deref(), Some("ffmpeg"), "{i:?}");
-    }
+    let i = e.get(format!("http://127.0.0.1:{port}/v.m3u8")).await;
+    assert!(i.error.as_deref().unwrap_or("").contains("ffmpeg is missing"), "{i:?}");
 }
 
-/// Real network, real tools. `CAPY_LIVE=dir cargo test --test protocols live -- --ignored --nocapture`
+/// Real network, real tools. `CAPYLOAD_TOOLS=src-tauri/tools CAPY_LIVE=dir cargo test --test protocols live -- --ignored --nocapture`
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "downloads helpers and public test streams"]
 async fn live() {
@@ -452,18 +449,12 @@ async fn live() {
     let mut s = m.settings();
     (s.dir, s.categorize) = (dir.join("dl"), false);
     m.set_settings(s).unwrap();
-    for t in m.tools.status() {
-        if !m.tools.dir.join(format!("{}.exe", t.name)).exists() && t.name != "quickjs" {
-            let r = m.tools.install(t.name, &Arc::default()).await;
-            println!("install {}: {r:?}", t.name);
-            r.unwrap();
-        }
-    }
     let env = Env { dir: std::env::temp_dir().join("capy-live-unused"), m };
     for (url, format) in [
         ("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "360"),
         ("https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8", "360"),
         ("https://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd", "240"),
+        ("https://www.youtube.com/watch?v=aqz-KE-bpKQ", "360"),
         ("https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_Trailer_400p.ogv", "360"),
     ] {
         let kind = (!url.ends_with("m3u8")).then_some(capy_engine::link::Kind::Site);
@@ -493,4 +484,44 @@ async fn rebex() {
     let i = e.get("ftps://demo:password@194.108.117.16/readme.txt".into()).await;
     println!("certificate for another name: {:?} {:?}", i.status, i.error);
     assert_eq!(i.status, Status::Error, "the certificate must match the host");
+}
+
+/// A real swarm, found through DHT alone. Stops after 30 MB.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "joins a public torrent"]
+async fn magnet() {
+    let e = Env::new("magnet");
+    let url = std::env::var("CAPY_TORRENT").expect("CAPY_TORRENT");
+    let dir = e.dir.clone();
+    let mut req = capy_engine::http::Request::new(url, &dir);
+    req.name = Some("t.torrent".into());
+    let f = capy_engine::http::download(&req, &Arc::default(), &capy_engine::CancellationToken::new()).await.unwrap();
+    let bytes = std::fs::read(f).unwrap();
+    let hash = librqbit::torrent_from_bytes(&bytes).unwrap().info_hash.as_string();
+    let link = format!("magnet:?xt=urn:btih:{hash}");
+    let t = std::time::Instant::now();
+    let (name, files) = e.m.torrents.list(&link).await.unwrap();
+    println!("metadata in {:.1}s: {name}, {} file(s)", t.elapsed().as_secs_f64(), files.len());
+    let id = e.m.add(Add { url: link, ..Add::default() }).unwrap();
+    let t = std::time::Instant::now();
+    let mut best = 0;
+    while t.elapsed() < Duration::from_secs(120) {
+        if let Some(l) = e.m.live().into_iter().find(|l| l.id == id) {
+            best = best.max(l.conns);
+            if l.done > 30 << 20 {
+                println!("{} MB in {:.1}s, up to {best} peers", l.done >> 20, t.elapsed().as_secs_f64());
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    e.m.pause(id);
+    for _ in 0..50 {
+        if e.m.item(id).unwrap().status == Status::Paused {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let i = e.m.item(id).unwrap();
+    assert!(i.status == Status::Paused && i.done > 30 << 20, "{i:?}");
 }

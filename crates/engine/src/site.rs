@@ -60,12 +60,11 @@ fn ytdlp(tools: &Tools, req: &Request) -> Result<Command, Error> {
     let mut c = command(&tools.ytdlp()?);
     // No config files: a user's global yt-dlp options must not change what we run.
     c.args(["--ignore-config", "--no-warnings", "--no-progress", "--no-colors", "--socket-timeout", "20"]);
-    if let Some(js) = tools.js() {
-        c.args(["--js-runtimes", &js]);
-    }
-    if let Ok(f) = tools.ffmpeg() {
-        c.arg("--ffmpeg-location").arg(f);
-    }
+    // Only ours: yt-dlp would otherwise pick up whatever is installed.
+    c.args(["--no-js-runtimes", "--js-runtimes", &tools.js()?]);
+    c.arg("--ffmpeg-location").arg(tools.ffmpeg()?);
+    // Same picture size: take what every Windows player understands.
+    c.args(["-S", "res,fps,vcodec:h264,acodec:aac"]);
     if let Some(p) = &req.proxy {
         c.args(["--proxy", p]);
     }
@@ -97,11 +96,25 @@ async fn run_json(mut c: Command, url: &str, cancel: &CancellationToken) -> Resu
     Ok(out.stdout)
 }
 
+/// Run yt-dlp; when it fails, the site has probably changed: refresh yt-dlp and try once more.
+async fn extract(tools: &Tools, req: &Request, args: &[&str], cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
+    let once = async || {
+        let mut c = ytdlp(tools, req)?;
+        c.args(args);
+        run_json(c, &req.urls[0], cancel).await
+    };
+    match once().await {
+        Err(e @ Error::Other(_)) if !e.to_string().contains("DRM") => match tools.refresh_ytdlp().await {
+            Ok(true) => once().await,
+            _ => Err(e),
+        },
+        r => r,
+    }
+}
+
 /// Titles and links behind a page; a single video yields one entry.
 pub async fn list(tools: &Tools, req: &Request) -> Result<Vec<Entry>, Error> {
-    let mut c = ytdlp(tools, req)?;
-    c.args(["-J", "--flat-playlist"]);
-    let out = run_json(c, &req.urls[0], &CancellationToken::new()).await?;
+    let out = extract(tools, req, &["-J", "--flat-playlist"], &CancellationToken::new()).await?;
     let v: serde_json::Value = serde_json::from_slice(&out).map_err(|e| Error::Other(e.to_string()))?;
     let entry = |v: &serde_json::Value| {
         let url = v["webpage_url"].as_str().or(v["url"].as_str())?;
@@ -122,9 +135,7 @@ pub async fn download(
     st: &Arc<Stats>,
     cancel: &CancellationToken,
 ) -> Result<PathBuf, Error> {
-    let mut c = ytdlp(tools, req)?;
-    c.args(["-J", "--no-playlist", "-f", &selector(format)]);
-    let out = run_json(c, &req.urls[0], cancel).await?;
+    let out = extract(tools, req, &["-J", "--no-playlist", "-f", &selector(format)], cancel).await?;
     let info: Info = serde_json::from_slice(&out).map_err(|e| Error::Other(format!("yt-dlp: {e}")))?;
 
     let mut dir = req.dir.clone();
