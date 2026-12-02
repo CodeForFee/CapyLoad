@@ -68,7 +68,7 @@ struct Record {
     data: String,
 }
 
-async fn doh(host: &str) -> Option<Vec<IpAddr>> {
+pub async fn doh(host: &str) -> Option<Vec<IpAddr>> {
     // By address, so looking this one up does not need DNS.
     static CLIENT: LazyLock<Option<reqwest::Client>> =
         LazyLock::new(|| reqwest::Client::builder().timeout(Duration::from_secs(4)).build().ok());

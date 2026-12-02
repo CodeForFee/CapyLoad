@@ -190,6 +190,8 @@ pub enum Event {
 struct Run {
     stats: Arc<Stats>,
     cancel: CancellationToken,
+    /// Stopped by the user, as opposed to the schedule or the app closing.
+    paused: bool,
 }
 
 struct State {
@@ -362,8 +364,15 @@ impl Manager {
 
     pub fn pause(self: &Arc<Self>, id: i64) {
         let running = {
-            let st = self.st.lock().unwrap();
-            st.running.get(&id).inspect(|r| r.cancel.cancel()).is_some()
+            let mut st = self.st.lock().unwrap();
+            match st.running.get_mut(&id) {
+                Some(r) => {
+                    r.paused = true;
+                    r.cancel.cancel();
+                    true
+                }
+                None => false,
+            }
         };
         if !running {
             self.edit(id, |i| {
@@ -474,7 +483,7 @@ impl Manager {
                 let Some(i) = st.items.iter_mut().find(|i| i.status == Status::Queued) else { return };
                 i.status = Status::Running;
                 let item = i.clone();
-                let run = Run { stats: Arc::default(), cancel: CancellationToken::new() };
+                let run = Run { stats: Arc::default(), cancel: CancellationToken::new(), paused: false };
                 run.stats.total.store(item.total, Relaxed);
                 run.stats.done.store(item.done, Relaxed);
                 let out = (item, run.stats.clone(), run.cancel.clone());
@@ -550,7 +559,8 @@ impl Manager {
                 break Err(Error::Paused);
             }
         };
-        self.st.lock().unwrap().running.remove(&item.id);
+        let run = self.st.lock().unwrap().running.remove(&item.id);
+        let by_user = run.is_some_and(|r| r.paused);
         self.idle.notify_waiters();
         let closing = {
             let st = self.st.lock().unwrap();
@@ -570,7 +580,7 @@ impl Manager {
                     i.name = file_name(&Some(p));
                 }
                 // Exiting the app is not the user pausing: resume on the next start.
-                Err(Error::Paused) => i.status = if closing { Status::Queued } else { Status::Paused },
+                Err(Error::Paused) => i.status = if closing && !by_user { Status::Queued } else { Status::Paused },
                 Err(e) => {
                     i.status = Status::Error;
                     i.changed = matches!(e, Error::RemoteChanged);

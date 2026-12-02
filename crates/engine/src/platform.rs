@@ -166,6 +166,12 @@ impl KeepAwake {
     }
 }
 
+impl Default for KeepAwake {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Drop for KeepAwake {
     fn drop(&mut self) {
         if self.0 != INVALID_HANDLE_VALUE {

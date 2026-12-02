@@ -236,3 +236,76 @@ fn survives_hard_kill() {
     let again = st.sent.load(SeqCst);
     assert!(again < 96 * MB, "nothing was resumed: {sent} before, {again} after");
 }
+
+async fn socks5(hits: Arc<std::sync::atomic::AtomicUsize>) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = l.accept().await {
+            hits.fetch_add(1, SeqCst);
+            tokio::spawn(async move {
+                let mut h = [0; 2];
+                s.read_exact(&mut h).await?;
+                let mut skip = vec![0; h[1] as usize];
+                s.read_exact(&mut skip).await?;
+                s.write_all(&[5, 0]).await?;
+                // CONNECT to an IPv4 address.
+                let mut r = [0; 10];
+                s.read_exact(&mut r).await?;
+                assert_eq!(r[..4], [5, 1, 0, 1]);
+                let to = (std::net::Ipv4Addr::new(r[4], r[5], r[6], r[7]), u16::from_be_bytes([r[8], r[9]]));
+                let mut up = tokio::net::TcpStream::connect(to).await?;
+                s.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
+                tokio::io::copy_bidirectional(&mut s, &mut up).await
+            });
+        }
+    });
+    port
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn proxies_and_several_network_cards() {
+    let d = Dir::new("proxy");
+    let (port, st) = server::start(0, opts(&[("size", "4194304"), ("rate", "1000000")])).await;
+    let get = async |req: http::Request| http::download(&req, &Arc::default(), &CancellationToken::new()).await;
+    // A host that does not exist: only the proxy can answer for it.
+    let mut req = http::Request::new("http://no-such-host.invalid/via-http.bin", &d.0);
+    req.proxy = Some(format!("http://127.0.0.1:{port}"));
+    check(&get(req).await.unwrap(), 4 * MB);
+
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut req = http::Request::new(format!("http://127.0.0.1:{port}/via-socks.bin"), &d.0);
+    req.proxy = Some(format!("socks5://127.0.0.1:{}", socks5(hits.clone()).await));
+    check(&get(req).await.unwrap(), 4 * MB);
+    assert!(hits.load(SeqCst) >= 8, "only {} connections through the proxy", hits.load(SeqCst));
+
+    // A dead proxy must fail, never fall back to a direct connection.
+    let mut req = http::Request::new(format!("http://127.0.0.1:{port}/dead.bin"), &d.0);
+    req.proxy = Some("http://127.0.0.1:1".into());
+    let before = st.requests.load(SeqCst);
+    assert!(get(req).await.is_err());
+    assert_eq!(st.requests.load(SeqCst), before);
+
+    st.peers.lock().unwrap().clear();
+    let mut req = http::Request::new(format!("http://127.0.0.1:{port}/nics.bin"), &d.0);
+    req.local_addrs = vec!["127.0.0.2".parse().unwrap(), "127.0.0.3".parse().unwrap()];
+    check(&get(req).await.unwrap(), 4 * MB);
+    let peers: Vec<String> = st.peers.lock().unwrap().iter().map(|p| p.to_string()).collect();
+    assert!(peers.len() == 2 && peers.iter().all(|p| p == "127.0.0.2" || p == "127.0.0.3"), "{peers:?}");
+}
+
+/// Encrypted lookup really answers, and a download works through it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "uses 1.1.1.1 and example.com"]
+async fn doh() {
+    let d = Dir::new("doh");
+    let ips = capy_engine::dns::doh("example.com").await.expect("no answer");
+    println!("{ips:?}");
+    assert!(!ips.is_empty());
+    capy_engine::dns::DOH.store(true, SeqCst);
+    let p = run("https://example.com/", &d).await;
+    capy_engine::dns::DOH.store(false, SeqCst);
+    println!("{p:?}");
+    assert!(p.unwrap().metadata().unwrap().len() > 0);
+}

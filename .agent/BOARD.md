@@ -23,7 +23,7 @@ Route by capability first, then cheapest. Delete rows for models this project do
 
 | model | scope (file globs) | task | since (UTC) | status |
 |---|---|---|---|---|
-| — | nothing claimed | — | — | the whole repo is free |
+| claude-opus-5-5 (4029c81d) | Cargo.toml .gitignore crates/** src-tauri/** ui/** extension/** | Remaining v1 items: proxy/NIC/DoH tests, autotuning check, live YouTube and magnet, ARM64 | 2026-12-02T17:36Z | wip |
 
 One owner per file. If your scope overlaps an open row, do not edit — see AGENTS.md.
 

@@ -30,6 +30,8 @@ pub struct State {
     pub sent: AtomicU64,
     /// Targets already served, for one-time links.
     pub served: Mutex<std::collections::HashSet<String>>,
+    /// Who connected.
+    pub peers: Mutex<std::collections::HashSet<std::net::IpAddr>>,
     /// Token bucket for `rps`.
     pub bucket: Mutex<Option<(Instant, f64)>>,
     /// Fixed answers by path.
@@ -44,8 +46,9 @@ pub async fn start(port: u16, opts: HashMap<String, String>) -> (u16, Arc<State>
     let st = Arc::new(State { opts: Mutex::new(opts), ..Default::default() });
     let st2 = st.clone();
     tokio::spawn(async move {
-        while let Ok((s, _)) = l.accept().await {
+        while let Ok((s, from)) = l.accept().await {
             let st = st2.clone();
+            st.peers.lock().unwrap().insert(from.ip());
             tokio::spawn(async move {
                 let _ = serve(s, &st).await;
             });

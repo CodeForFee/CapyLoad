@@ -88,3 +88,55 @@ async fn queue_lifecycle() {
     drop(m);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Paused means paused, whatever else the list is doing; and the end of the list is announced once.
+#[tokio::test(flavor = "multi_thread")]
+async fn paused_items_never_start_on_their_own() {
+    let dir = std::env::temp_dir().join(format!("capy-paused-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let opts = HashMap::from([("size".to_string(), "3000000".to_string()), ("rate".into(), "300000".into())]);
+    let (port, st) = server::start(0, opts).await;
+    let url = |n: &str| format!("http://127.0.0.1:{port}/{n}");
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let ev = events.clone();
+    let m = Manager::open(&dir.join("capy.db"), move |e| ev.lock().unwrap().push(e)).unwrap();
+    let mut s = m.settings();
+    (s.dir, s.when_done) = (dir.clone(), "nothing-real".into());
+    m.set_settings(s.clone()).unwrap();
+    let paused: Vec<i64> =
+        (0..40).map(|i| m.add(Add { url: url(&format!("p{i}.zip")), paused: true, ..Add::default() }).unwrap()).collect();
+    let run = m.add(Add { url: url("run.zip"), ..Add::default() }).unwrap();
+    for _ in 0..60 {
+        m.tick();
+        m.pump();
+        m.set_settings(m.settings()).unwrap();
+        assert!(paused.iter().all(|&id| m.item(id).unwrap().status == Status::Paused));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    until(&m, "run.zip finishes", |m| m.item(run).unwrap().status == Status::Done).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let idle = |events: &Mutex<Vec<Event>>| {
+        events.lock().unwrap().iter().filter(|e| matches!(e, Event::Idle { action } if action == "nothing-real")).count()
+    };
+    assert_eq!(idle(&events), 1);
+    assert!(m.settings().when_done.is_empty(), "it must apply only once");
+
+    // Pausing while the schedule stops everything still means paused.
+    st.opts.lock().unwrap().insert("rate".into(), "20000".into());
+    let id = m.add(Add { url: url("sched.zip"), ..Add::default() }).unwrap();
+    until(&m, "sched.zip runs", |m| m.live().iter().any(|l| l.received > 0)).await;
+    m.pause(id);
+    let now = capy_engine::platform::minute_of_day();
+    let hm = |x: u32| format!("{:02}:{:02}", x % 1440 / 60, x % 60);
+    let mut s = m.settings();
+    (s.schedule, s.start_at, s.stop_at) = (true, hm(now + 120), hm(now + 180));
+    m.set_settings(s.clone()).unwrap();
+    until(&m, "it stops", |m| m.item(id).unwrap().status != Status::Running).await;
+    s.schedule = false;
+    m.set_settings(s).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(m.item(id).unwrap().status, Status::Paused);
+    m.shutdown().await;
+    drop(m);
+    let _ = std::fs::remove_dir_all(&dir);
+}
