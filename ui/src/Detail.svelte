@@ -1,18 +1,17 @@
 <script>
-  import { app, bytes, nameOf, run, t, toast } from './state.svelte.js';
+  import { app, bytes, errorOf, nameOf, t } from './state.svelte.js';
   import SegMap from './SegMap.svelte';
   let { item, live } = $props();
   let canvas = $state();
 
   const origin = $derived.by(() => {
-    try { return new URL(item.url).host; } catch { return item.url; }
+    try { return new URL(item.url).host || item.kind; } catch { return item?.url; }
   });
 
   $effect(() => {
-    const h = app.hist[item.id];
+    const h = item && app.hist[item.id];
     if (!canvas || !h) return;
     const data = [...h];
-    const css = getComputedStyle(canvas);
     const w = (canvas.width = canvas.clientWidth * devicePixelRatio);
     const ht = (canvas.height = canvas.clientHeight * devicePixelRatio);
     const g = canvas.getContext('2d');
@@ -20,58 +19,47 @@
     const x = (k) => (k / 239) * w, y = (v) => ht - (v / top) * ht;
     g.beginPath();
     data.forEach((v, k) => (k ? g.lineTo(x(k), y(v)) : g.moveTo(x(k), y(v))));
-    g.strokeStyle = css.getPropertyValue('--yuzu');
+    g.strokeStyle = g.fillStyle = getComputedStyle(canvas).getPropertyValue('--accent');
     g.lineWidth = 1.5 * devicePixelRatio;
     g.stroke();
     g.lineTo(x(data.length - 1), ht);
     g.lineTo(0, ht);
-    g.globalAlpha = 0.14;
-    g.fillStyle = css.getPropertyValue('--yuzu');
+    g.globalAlpha = 0.13;
     g.fill();
   });
-
-  async function copy() {
-    await navigator.clipboard.writeText(item.url).catch((e) => toast(String(e)));
-  }
 </script>
 
-<section>
-  <div class="head">
-    <strong class="clip">{nameOf(item)}</strong>
-    <span class="acts">
-      {#if item.status === 'done'}<button onclick={() => run('open_item', { id: item.id, reveal: false })}>{t('open')}</button>{/if}
-      {#if item.kind === 'http' && item.status !== 'done' && /\.zip$/i.test(nameOf(item))}<button onclick={() => (app.dialog = { kind: 'zip', item })}>{t('zip')}</button>{/if}
-      {#if item.status === 'error' || item.status === 'paused'}
-        <button class:primary={item.changed} onclick={() => run('resume', { ids: [item.id], restart: true })}>{t('restart')}</button>
-        <button onclick={() => (app.dialog = { kind: 'link', item })}>{t('newLink')}</button>
-      {/if}
-      <button onclick={() => run('open_item', { id: item.id, reveal: true })}>{t('folder')}</button>
-      <button onclick={copy}>{t('copy')}</button>
-    </span>
-  </div>
-  {#if live}
-    <div class="graph"><canvas bind:this={canvas} aria-hidden="true"></canvas><span class="num peak">{bytes(live.speed)}/s</span></div>
-    <SegMap total={live.total} done={live.done} active={live.active} running height={14} />
+<aside aria-label={t('info')}>
+  {#if !item}
+    <p class="dim none">{t('pickOne')}</p>
+  {:else}
+    <strong class="name">{nameOf(item)}</strong>
+    {#if live}
+      <div class="speed"><b>{bytes(live.speed)}/s</b><span class="dim">{t('conns', live.conns)}</span></div>
+      <canvas bind:this={canvas} aria-hidden="true"></canvas>
+      <SegMap total={live.total} active={live.active} />
+    {/if}
+    <dl>
+      <dt>{t('statusLabel')}</dt><dd>{t(item.status)}</dd>
+      <dt>{t('size')}</dt><dd>{item.total || live?.total ? bytes(item.total || live.total) : t('unknownSize')}</dd>
+      {#if live}<dt>{t('bottleneck')}</dt><dd>{t(live.bottleneck)}</dd>{/if}
+      <dt>{t('source')}</dt><dd class="wrap">{origin}</dd>
+      <dt>{t('saveTo')}</dt><dd class="wrap">{item.dir}</dd>
+      {#if item.error}<dt>{t('error')}</dt><dd class="wrap err">{errorOf(item)}</dd>{/if}
+    </dl>
   {/if}
-  <dl>
-    <div><dt>{t('size')}</dt><dd class="num">{item.total ? bytes(item.total) : live?.total ? bytes(live.total) : t('unknownSize')}</dd></div>
-    <div><dt>{t('source')}</dt><dd class="clip" title={item.url}>{origin}</dd></div>
-    <div><dt>{t('saveTo')}</dt><dd class="clip" title={item.dir}>{item.dir}</dd></div>
-    {#if live}<div><dt>{t('bottleneck')}</dt><dd>{t(live.bottleneck)}</dd></div>{/if}
-  </dl>
-</section>
+</aside>
 
 <style>
-  section { border-top: 1px solid var(--line); background: var(--panel); padding: 12px 16px 14px; display: grid; gap: 10px; }
-  .head { display: flex; justify-content: space-between; gap: 16px; align-items: center; min-width: 0; }
-  strong { font-weight: 600; font-size: 14px; }
-  .acts { display: flex; gap: 6px; flex: none; }
-  .graph { position: relative; }
-  canvas { width: 100%; height: 84px; display: block; border-bottom: 1px solid var(--line); }
-  .peak { position: absolute; top: 2px; right: 2px; font-size: 22px; color: var(--yuzu); }
-  dl { display: flex; gap: 28px; margin: 0; }
-  dl > div { min-width: 0; flex: 0 1 auto; }
-  dd.num { white-space: nowrap; }
-  dt { color: var(--dim); font-size: 11.5px; white-space: nowrap; }
+  aside { width: 268px; height: 100%; border-left: 1px solid var(--line); background: var(--side); padding: 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; user-select: text; }
+  .none { text-align: center; margin: 40% 0 0; }
+  .name { font-weight: 600; overflow-wrap: anywhere; }
+  .speed { display: flex; justify-content: space-between; align-items: baseline; }
+  .speed b { font-size: 19px; font-weight: 600; }
+  canvas { width: 100%; height: 72px; display: block; border-bottom: 1px solid var(--line); flex: none; }
+  dl { margin: 0; display: grid; gap: 1px; font-size: 12px; }
+  dt { color: var(--dim); margin-top: 7px; font-size: 11px; }
   dd { margin: 0; }
+  .wrap { overflow-wrap: anywhere; }
+  .err { color: var(--accent); }
 </style>

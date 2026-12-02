@@ -11,9 +11,9 @@
 
 <Dialog title={t('removeTitle', items.length)} onsubmit={submit}>
   {#if items.some((i) => i.status !== 'done')}<div class="dim">{t('removeBody')}</div>{/if}
-  {#if items.some((i) => i.status === 'done')}<label class="row"><input type="checkbox" bind:checked={file} />{t('removeFile')}</label>{/if}
+  {#if items.some((i) => i.status === 'done')}<div class="group"><label><span>{t('removeFile')}</span><input class="switch" type="checkbox" bind:checked={file} /></label></div>{/if}
   <div class="foot">
-    <button type="button" class="ghost" onclick={() => (app.dialog = null)}>{t('cancel')}</button>
+    <button type="button" onclick={() => (app.dialog = null)}>{t('cancel')}</button>
     <button class="primary">{t('remove')}</button>
   </div>
 </Dialog>

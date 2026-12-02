@@ -1,59 +1,58 @@
 <script>
-  import { app, bytes, duration, nameOf, t, typeOf } from './state.svelte.js';
-  import SegMap from './SegMap.svelte';
-  let { item, live, selected, onselect, onactivate, ontoggle } = $props();
+  import { Tween } from 'svelte/motion';
+  import { linear } from 'svelte/easing';
+  import { app, bytes, duration, errorOf, nameOf, t, typeOf } from './state.svelte.js';
+  import { ms } from './motion.js';
+  import Icon from './Icon.svelte';
+  import Ring from './Ring.svelte';
+  let { item, live, selected, onselect, onactivate, ontoggle, onreveal, oncontext } = $props();
 
   const total = $derived(live?.total || item.total);
   const done = $derived(live?.done ?? item.done);
   const pct = $derived(total ? Math.min(100, (done / total) * 100) : 0);
   const active = $derived(item.status === 'running' || item.status === 'queued');
+  const action = $derived(active ? 'pause' : item.status === 'done' ? 'folder' : item.changed ? 'restart' : 'resume');
+  // Numbers glide between the four updates a second instead of flickering.
+  const speed = Tween.of(() => live?.speed ?? 0, { duration: ms(250), easing: linear });
+  const stop = (f) => (e) => {
+    e.stopPropagation();
+    f();
+  };
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events: arrow keys, Enter and Space are handled by the list -->
-<div id="row-{item.id}" class="row {item.status}" class:selected role="option" aria-selected={selected} tabindex="-1" onclick={onselect} ondblclick={onactivate}>
-  <button class="ghost go" title={t(active ? 'pause' : item.status === 'done' ? 'open' : 'resume')} aria-label={t(active ? 'pause' : item.status === 'done' ? 'open' : 'resume')} disabled={item.changed}
-    onclick={(e) => { e.stopPropagation(); item.status === 'done' ? onactivate() : ontoggle(); }} ondblclick={(e) => e.stopPropagation()}>
-    <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
-      {#if active}<path d="M4 3h3v10H4zm5 0h3v10H9z" />
-      {:else if item.status === 'done'}<path d="M6.3 12.2 2.4 8.3l1.3-1.3 2.6 2.6 6-6L13.6 5z" />
-      {:else}<path d="M4.5 2.5v11l9-5.5z" />{/if}
-    </svg>
-  </button>
+<div id="row-{item.id}" class="row {item.status}" class:selected role="option" aria-selected={selected} tabindex="-1" onclick={onselect} ondblclick={onactivate}
+  oncontextmenu={(e) => { e.preventDefault(); oncontext(e); }}>
+  <Ring icon={typeOf(item)} {pct} state={item.status} unknown={item.status === 'running' && !total} label={nameOf(item)} />
   <div class="body">
-    <div class="top">
-      <span class="name clip" title={nameOf(item)}>{nameOf(item)}</span>
-      <span class="num">{item.status === 'done' ? bytes(item.total) : total ? `${bytes(done)} / ${bytes(total)}` : bytes(done)}</span>
-    </div>
-    {#if item.status !== 'done'}<SegMap {total} {done} active={live?.active} running={item.status === 'running'} />{/if}
-    <div class="sub dim">
+    <span class="name clip" title={nameOf(item)}>{nameOf(item)}</span>
+    <span class="sub clip">
       {#if item.status === 'running' && live}
-        <span class="speed num">{bytes(live.speed)}/s</span>
-        {#if total}<span>{pct.toFixed(1)}%</span><span>{t('left', duration((total - done) / live.speed))}</span>{/if}
-        <span>{t('conns', live.conns)}</span>
-      {:else if item.status === 'error'}
-        <span class="err clip">{item.changed ? t('changedMsg') : item.error}</span>
-      {:else}
-        <span>{t(item.status)}</span>
-        {#if item.status === 'done'}<span>{new Date(item.finished * 1000).toLocaleString(app.settings.lang)}</span><span>{t(typeOf(item))}</span>
-        {:else if total}<span>{pct.toFixed(1)}%</span>{/if}
-      {/if}
-    </div>
+        {total ? `${pct.toFixed(0)}% · ` : ''}{bytes(done)}{total ? ` / ${bytes(total)}` : ''}{total && live.speed > 1 ? ` · ${t('left', duration((total - done) / live.speed))}` : ''}
+      {:else if item.status === 'error'}<span class="err"><Icon name="warn" size={12} /> {errorOf(item)}</span>
+      {:else if item.status === 'done'}{bytes(item.total)} · {new Date(item.finished * 1000).toLocaleString(app.settings.lang, { dateStyle: 'short', timeStyle: 'short' })}
+      {:else}{t(item.status)}{total ? ` · ${bytes(done)} / ${bytes(total)}` : ''}{/if}
+    </span>
   </div>
+  {#if item.status === 'running' && live}<span class="speed">{bytes(Math.max(0, speed.current))}<small>/s</small></span>{/if}
+  <button class="icon act" title={t(action)} aria-label="{t(action)}: {nameOf(item)}" onclick={stop(item.status === 'done' ? onreveal : ontoggle)} ondblclick={(e) => e.stopPropagation()}>
+    {#key action}<span class="swap"><Icon name={active ? 'pause' : item.status === 'done' ? 'folder' : item.status === 'error' ? 'retry' : 'play'} /></span>{/key}
+  </button>
 </div>
 
 <style>
-  .row { display: grid; grid-template-columns: 40px 1fr; align-items: center; padding: 9px 16px 9px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); content-visibility: auto; contain-intrinsic-size: auto 66px; outline: none; }
-  .row:hover { background: color-mix(in srgb, var(--panel) 60%, transparent); }
-  .selected, .selected:hover { background: var(--panel); box-shadow: inset 3px 0 var(--yuzu); }
-  .go { padding: 7px; display: grid; place-items: center; color: var(--dim); justify-self: center; }
-  .running .go { color: var(--yuzu); }
-  .done .go { color: var(--ok); }
-  .error .go { color: var(--bad); }
-  .body { min-width: 0; display: grid; gap: 5px; }
-  .top { display: flex; gap: 16px; justify-content: space-between; }
-  .top .num { white-space: nowrap; }
-  .name { font-weight: 550; }
-  .sub { display: flex; gap: 16px; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .speed { color: var(--text); min-width: 74px; }
-  .err { color: var(--bad); }
+  .row { display: flex; gap: 15px; align-items: center; padding: 10px 12px; border-radius: 13px; transition: background 0.18s; }
+  .row:hover { background: var(--hover); }
+  .selected, .selected:hover { background: var(--press); }
+  .body { display: grid; gap: 2px; min-width: 0; flex: 1; }
+  .name { font-weight: 550; font-size: 13.5px; }
+  .sub { font-size: 12px; color: var(--dim); }
+  .err { color: var(--text); }
+  .err :global(svg) { vertical-align: -1.5px; color: var(--accent); }
+  .speed { font: 600 15px 'Segoe UI Variable Display', 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  small { font-weight: 400; font-size: 11.5px; color: var(--dim); margin-left: 1px; }
+  .act { opacity: 0; transition: opacity 0.18s, background 0.18s; }
+  .row:hover .act, .selected .act, .act:focus-visible, .paused .act, .error .act { opacity: 1; }
+  .swap { display: grid; animation: swap 0.22s ease-out; }
+  @keyframes swap { from { scale: 0.5; opacity: 0; } }
 </style>

@@ -12,9 +12,10 @@
 
 <Dialog title={t('newLinkTitle')} onsubmit={submit}>
   <!-- svelte-ignore a11y_autofocus -->
-  <label><input bind:value={url} autofocus placeholder="https://" spellcheck="false" aria-label={t('newLinkTitle')} /><span class="dim">{t('newLinkHint')}</span></label>
+  <input bind:value={url} autofocus placeholder="https://" spellcheck="false" aria-label={t('newLinkTitle')} />
+  <span class="dim">{t('newLinkHint')}</span>
   <div class="foot">
-    <button type="button" class="ghost" onclick={() => (app.dialog = null)}>{t('cancel')}</button>
+    <button type="button" onclick={() => (app.dialog = null)}>{t('cancel')}</button>
     <button class="primary" disabled={!isLink(url)}>{t('save')}</button>
   </div>
 </Dialog>

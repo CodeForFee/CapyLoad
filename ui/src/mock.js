@@ -1,5 +1,5 @@
 // Development stand-in for the Rust side.
-import { mockIPC } from '@tauri-apps/api/mocks';
+import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 
 const GB = 1e9;
 const item = (id, name, status, done, total, extra = {}) => ({
@@ -17,6 +17,7 @@ let items = [
   item(7, 'lofi-mix.flac', 'done', 3.1e8, 3.1e8),
   item(8, 'photos-hoi-an.zip', 'queued', 0, 0),
 ];
+if (location.search === '?empty') items = [];
 const settings = {
   dir: 'D:\\Downloads', categorize: true, maxParallel: 4, maxConns: 128, limit: 0, proxy: '',
   seedRatio: 1, doh: false, localAddrs: '', autostart: false, clipboard: false, schedule: false, startAt: '01:00', stopAt: '06:00', whenDone: '', lang: 'vi', theme: 'system', notify: true,
@@ -31,6 +32,7 @@ const handlers = {
       setTimeout(() => (url.includes('bad') ? no('server answered HTTP 404') : ok(url.startsWith('magnet:') ? { kind: 'torrent', name: 'pack', total: 6e6, ranges: true, files: [{ index: 0, name: 'a.mkv', size: 5e6 }, { index: 1, name: 'b.srt', size: 1e6 }] } : url.includes('youtube') ? { kind: 'site', name: '', total: null } : { kind: 'http', html: url.includes('page'), name: url.split('/').pop() || 'download', total: 734003200, ranges: true })), 500),
     ),
 };
+mockWindows('main');
 const listeners = {};
 mockIPC((cmd, args) => {
   if (cmd === 'plugin:event|listen') {

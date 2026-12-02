@@ -206,14 +206,17 @@ fn show(app: &AppHandle) {
                 let b = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
                     .title("CapyLoad")
                     .inner_size(1060.0, 680.0)
-                    .min_inner_size(720.0, 460.0)
+                    .min_inner_size(760.0, 460.0)
+                    // The page draws its own title bar; Windows still provides shadow, edges and snapping.
+                    .decorations(false)
+                    .shadow(true)
                     .disable_drag_drop_handler()
                     // Software rendering in the browser process: 90 MB instead of 256 MB for this window.
                     // The --disable-features list is wry's default, which setting any argument replaces.
                     .additional_browser_args(
                         "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu --in-process-gpu",
                     )
-                    .background_color(tauri::window::Color(26, 22, 18, 255));
+                    .background_color(tauri::window::Color(251, 251, 250, 255));
                 match b.build() {
                     Ok(w) => w,
                     Err(e) => return eprintln!("{e}"),

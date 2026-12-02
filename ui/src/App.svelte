@@ -1,6 +1,13 @@
 <script>
-  import { app, boot, bytes, isLink, nameOf, run, t, typeNames, typeOf } from './state.svelte.js';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { flip } from 'svelte/animate';
+  import { fade, slide } from 'svelte/transition';
+  import { app, boot, isLink, nameOf, run, t, toast, typeOf } from './state.svelte.js';
+  import { ms, pop, unfold } from './motion.js';
+  import Icon from './Icon.svelte';
   import Row from './Row.svelte';
+  import Capy from './Capy.svelte';
+  import Dock from './Dock.svelte';
   import Detail from './Detail.svelte';
   import AddDialog from './AddDialog.svelte';
   import SettingsDialog from './SettingsDialog.svelte';
@@ -10,27 +17,33 @@
 
   boot();
 
-  const STATUS = ['all', 'running', 'queued', 'paused', 'done', 'error'];
-  const matches = (i, f) => f === 'all' || i.status === f || typeOf(i) === f;
-  const counts = $derived.by(() => {
-    const c = { all: app.items.length };
-    for (const i of app.items) {
-      c[i.status] = (c[i.status] ?? 0) + 1;
-      const k = typeOf(i);
-      c[k] = (c[k] ?? 0) + 1;
-    }
-    return c;
-  });
+  const win = getCurrentWindow();
+  const TABS = { all: null, running: ['running', 'queued'], paused: ['paused', 'error'], done: ['done'] };
+  const matches = (i, f) => !TABS[f] || TABS[f].includes(i.status);
+  // The type is searchable too: "video", "nhạc".
+  const found = (i, q) => !q || `${nameOf(i)} ${t(typeOf(i))}`.toLowerCase().includes(q);
   const shown = $derived(
     app.items
-      .filter((i) => matches(i, app.filter) && nameOf(i).toLowerCase().includes(app.query.trim().toLowerCase()))
+      .filter((i) => matches(i, app.filter) && found(i, app.query.trim().toLowerCase()))
       .sort((a, b) => (b.status === 'running') - (a.status === 'running') || b.id - a.id),
   );
-  const speed = $derived(Object.values(app.live).reduce((s, l) => s + l.speed, 0));
   const picked = $derived(app.items.filter((i) => app.selected.includes(i.id)));
-  const canPause = $derived(picked.some((i) => i.status === 'running' || i.status === 'queued'));
-  const canResume = $derived(picked.some((i) => i.status === 'paused' || (i.status === 'error' && !i.changed)));
+  // Toolbar buttons act on the selection, or on everything when nothing is selected.
+  const scope = $derived(picked.length ? picked : app.items);
+  const canPause = $derived(scope.some((i) => i.status === 'running' || i.status === 'queued'));
+  const canResume = $derived(scope.some((i) => i.status === 'paused' || (i.status === 'error' && !i.changed)));
+  const runLabel = $derived(t(canPause ? (picked.length ? 'pause' : 'pauseAll') : picked.length ? 'resume' : 'resumeAll'));
+  let inspector = $state(false);
+  let menu = $state(null);
+  let tabs = $state({});
+  let pill = $state({ x: 0, w: 0 });
 
+  $effect(() => {
+    // Re-measure when the choice, the language or a count changes.
+    void [app.filter, app.settings.lang, app.items.length, ...app.items.map((i) => i.status)];
+    const el = tabs[app.filter];
+    if (el) pill = { x: el.offsetLeft, w: el.offsetWidth };
+  });
   $effect(() => {
     const dark = matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
@@ -62,17 +75,47 @@
 
   const openAdd = (text = '') => (app.dialog = { kind: 'add', text });
   const pause = (list) => run('pause', { ids: list.map((i) => i.id) });
-  const resume = (list) => run('resume', { ids: list.map((i) => i.id), restart: false });
-  const toggle = (i) => (i.status === 'running' || i.status === 'queued' ? pause([i]) : i.changed ? null : resume([i]));
-  const activate = (i) => (i.status === 'done' ? run('open_item', { id: i.id, reveal: false }) : toggle(i));
+  const resume = (list) => run('resume', { ids: list.filter((i) => !i.changed).map((i) => i.id), restart: false });
+  const restart = (i) => run('resume', { ids: [i.id], restart: true });
+  const reveal = (i) => run('open_item', { id: i.id, reveal: true });
+  const open = (i) => run('open_item', { id: i.id, reveal: false });
+  const toggle = (i) => (i.status === 'running' || i.status === 'queued' ? pause([i]) : i.changed ? restart(i) : resume([i]));
+  const activate = (i) => (i.status === 'done' ? open(i) : toggle(i));
   const askRemove = () => picked.length && (app.dialog = { kind: 'remove', items: picked });
+  const copy = (i) => navigator.clipboard.writeText(i.url).catch((e) => toast(String(e)));
+
+  function context(i, e) {
+    if (!app.selected.includes(i.id)) app.selected = [i.id];
+    const on = i.status === 'running' || i.status === 'queued';
+    const stopped = i.status === 'paused' || i.status === 'error';
+    const items = [
+      i.status === 'done' && [t('open'), () => open(i)],
+      [t('folder'), () => reveal(i)],
+      [t('copy'), () => copy(i)],
+      null,
+      on && [t('pause'), () => pause(picked)],
+      stopped && !i.changed && [t('resume'), () => resume(picked)],
+      stopped && [t('restart'), () => restart(i)],
+      stopped && [t('newLink'), () => (app.dialog = { kind: 'link', item: i })],
+      i.kind === 'http' && i.status !== 'done' && /\.zip$/i.test(nameOf(i)) && [t('zip'), () => (app.dialog = { kind: 'zip', item: i })],
+      i.status !== 'done' && null,
+      [t('remove') + '…', askRemove],
+    ].filter((x) => x !== false);
+    menu = { x: Math.min(e.clientX, innerWidth - 220), y: Math.min(e.clientY, innerHeight - items.length * 32 - 16), items };
+  }
 
   function keys(e) {
+    if (menu) {
+      if (e.key === 'Escape') menu = null;
+      return;
+    }
     if (app.dialog || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
     const k = e.key;
     if (e.ctrlKey && (k === 'n' || k === 'N')) openAdd();
     else if (e.ctrlKey && (k === 'f' || k === 'F')) document.getElementById('q').focus();
     else if (e.ctrlKey && (k === 'a' || k === 'A')) app.selected = shown.map((i) => i.id);
+    else if (e.ctrlKey && (k === 'i' || k === 'I')) inspector = !inspector;
+    else if (e.ctrlKey && k === ',') app.dialog = { kind: 'settings' };
     else if (k === 'Delete') askRemove();
     else if (k === 'Escape') app.selected = [];
     else if (k === ' ' && picked.length && e.target.tagName !== 'BUTTON') (canPause ? pause : resume)(picked);
@@ -98,92 +141,99 @@
   }
 </script>
 
-<svelte:window onkeydown={keys} onpaste={paste} ondragover={(e) => e.preventDefault()} ondrop={drop} oncontextmenu={(e) => !/INPUT|TEXTAREA/.test(e.target.tagName) && e.preventDefault()} />
+<svelte:window onkeydown={keys} onpaste={paste} ondragover={(e) => e.preventDefault()} ondrop={drop} onblur={() => (menu = null)}
+  oncontextmenu={(e) => !/INPUT|TEXTAREA/.test(e.target.tagName) && e.preventDefault()} />
 
-<div class="shell">
-  <nav>
-    <button class="primary add" onclick={() => openAdd()}>+ {t('add')}</button>
-    <h3>{t('status')}</h3>
-    {#each STATUS as f}
-      <button class="ghost item" aria-current={app.filter === f} onclick={() => (app.filter = f)}>
-        <span>{t(f)}</span><span class="num dim">{counts[f] || ''}</span>
-      </button>
+<header data-tauri-drag-region>
+  <div class="tabs">
+    <i class="pill" style:width="{pill.w}px" style:transform="translateX({pill.x}px)"></i>
+    {#each Object.keys(TABS) as f (f)}
+      {@const n = app.items.filter((i) => matches(i, f)).length}
+      <button bind:this={tabs[f]} aria-current={app.filter === f} onclick={() => ((app.filter = f), (app.selected = []))}>{t('f_' + f)}{#if n && f !== 'all'}<span class="n">{n}</span>{/if}</button>
     {/each}
-    <h3>{t('types')}</h3>
-    {#each typeNames as f}
-      <button class="ghost item" aria-current={app.filter === f} onclick={() => (app.filter = f)}>
-        <span>{t(f)}</span><span class="num dim">{counts[f] || ''}</span>
-      </button>
-    {/each}
-    <button class="ghost item settings" onclick={() => (app.dialog = { kind: 'settings' })}><span>{t('settings')}</span></button>
-  </nav>
+  </div>
+  <span class="gap" data-tauri-drag-region></span>
+  <label class="find"><Icon name="search" size={15} /><input id="q" type="search" aria-label={t('search')} placeholder={t('searchShort')} bind:value={app.query} /></label>
+  <button class="icon" disabled={!canPause && !canResume} title={runLabel} aria-label={runLabel} onclick={() => (canPause ? pause(scope) : resume(scope))}>{#key canPause}<span class="swap"><Icon name={canPause ? 'pause' : 'play'} /></span>{/key}</button>
+  {#if picked.length}<span transition:slide={{ axis: 'x', duration: ms(160) }}><button class="icon" title="{t('remove')} (Delete)" aria-label={t('remove')} onclick={askRemove}><Icon name="trash" /></button></span>{/if}
+  <button class="icon" aria-pressed={inspector} title="{t('info')} (Ctrl+I)" aria-label={t('info')} onclick={() => (inspector = !inspector)}><Icon name="info" /></button>
+  <button class="icon" title="{t('settings')} (Ctrl+,)" aria-label={t('settings')} onclick={() => (app.dialog = { kind: 'settings' })}><Icon name="settings" /></button>
+  <span class="sep"></span>
+  <button class="icon win" title={t('minimize')} aria-label={t('minimize')} onclick={() => win.minimize()}><Icon name="min" size={14} /></button>
+  <button class="icon win" title={t('maximize')} aria-label={t('maximize')} onclick={() => win.toggleMaximize()}><Icon name="max" size={14} /></button>
+  <button class="icon win" title={t('close')} aria-label={t('close')} onclick={() => win.close()}><Icon name="x" size={14} /></button>
+</header>
 
-  <main>
-    <header>
-      <button disabled={!canResume} onclick={() => resume(picked)}>{t('resume')}</button>
-      <button disabled={!canPause} onclick={() => pause(picked)}>{t('pause')}</button>
-      <button disabled={!picked.length} onclick={askRemove}>{t('remove')}</button>
-      <span class="gap"></span>
-      <button class="ghost" onclick={() => resume(app.items.filter((i) => !i.changed))}>{t('resumeAll')}</button>
-      <button class="ghost" onclick={() => pause(app.items)}>{t('pauseAll')}</button>
-      <input id="q" type="search" aria-label={t('search')} placeholder={t('search')} bind:value={app.query} />
-    </header>
-
-    <div class="list" role="listbox" aria-multiselectable="true" aria-label={t('all')} tabindex="-1">
+<main>
+  <div class="stage">
+  <!-- svelte-ignore a11y_click_events_have_key_events: Escape clears the selection -->
+  <div class="list" role="listbox" aria-multiselectable="true" aria-label={t('f_all')} tabindex="-1" onclick={(e) => e.target === e.currentTarget && (app.selected = [])}>
+    <div class="col">
       {#each shown as i (i.id)}
-        <Row item={i} live={app.live[i.id]} selected={app.selected.includes(i.id)} onselect={(e) => select(i, e)} onactivate={() => activate(i)} ontoggle={() => toggle(i)} />
-      {:else}
-        {#if app.ready}
-          <div class="empty">
-            {#if app.items.length}
-              <p class="dim">{t('emptyFilter')}</p>
-            {:else}
-              <strong>{t('emptyTitle')}</strong>
-              <p class="dim">{t('emptyHint')}</p>
-              <button class="primary" onclick={() => openAdd()}>+ {t('add')}</button>
-            {/if}
-          </div>
-        {/if}
+        <div animate:flip={{ duration: ms(300) }} in:unfold out:unfold={{ duration: 200 }}>
+          <Row item={i} live={app.live[i.id]} selected={app.selected.includes(i.id)} onselect={(e) => select(i, e)} onactivate={() => activate(i)} ontoggle={() => toggle(i)} onreveal={() => reveal(i)} oncontext={(e) => context(i, e)} />
+        </div>
       {/each}
     </div>
+    {#if app.ready && !shown.length}
+      <div class="empty dim" in:fade={{ duration: ms(250), delay: ms(150) }}>
+        {#if app.items.length}<span>{t('emptyFilter')}</span>
+        {:else}<Capy /><strong>{t('emptyTitle')}</strong><span>{t('emptyHint')}</span>{/if}
+      </div>
+    {/if}
+  </div>
+  <Dock onadd={openAdd} />
+  </div>
+  {#if inspector}
+    <div class="side" transition:slide={{ axis: 'x', duration: ms(240) }}><Detail item={picked.length === 1 ? picked[0] : null} live={picked.length === 1 ? app.live[picked[0].id] : null} /></div>
+  {/if}
+</main>
 
-    {#if picked.length === 1}<Detail item={picked[0]} live={app.live[picked[0].id]} />{/if}
+{#if menu}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions: Escape closes it too -->
+  <div class="veil" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></div>
+  <div class="menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px" transition:pop={{ duration: 130, y: -6 }}>
+    {#each menu.items as m}
+      {#if m}<button role="menuitem" onclick={() => { menu = null; m[1](); }}>{m[0]}</button>{:else}<hr />{/if}
+    {/each}
+  </div>
+{/if}
 
-    <footer class="num dim">
-      <span class="total">{bytes(speed)}/s</span>
-      <span>{t('running')}: {counts.running ?? 0}</span>
-      {#if picked.length > 1}<span>{t('selected', picked.length)}</span>{/if}
-      <span class="gap"></span>
-      {#if app.settings.limit}<span>≤ {bytes(app.settings.limit)}/s</span>{/if}
-      <span>CapyLoad {app.version}</span>
-    </footer>
-  </main>
-</div>
-
-{#if app.dialog?.kind === 'add'}<AddDialog text={app.dialog.text} />{/if}
+{#if app.dialog?.kind === 'add'}<AddDialog text={app.dialog?.text ?? ''} />{/if}
 {#if app.dialog?.kind === 'settings'}<SettingsDialog />{/if}
-{#if app.dialog?.kind === 'remove'}<RemoveDialog items={app.dialog.items} />{/if}
-{#if app.dialog?.kind === 'zip'}<ZipDialog item={app.dialog.item} />{/if}
-{#if app.dialog?.kind === 'link'}<LinkDialog item={app.dialog.item} />{/if}
-{#if app.toast}<div class="toast" role="alert">{app.toast}</div>{/if}
+{#if app.dialog?.kind === 'remove'}<RemoveDialog items={app.dialog?.items ?? []} />{/if}
+{#if app.dialog?.kind === 'link'}<LinkDialog item={app.dialog?.item} />{/if}
+{#if app.dialog?.kind === 'zip'}<ZipDialog item={app.dialog?.item} />{/if}
+{#if app.toast}<div class="toast" role="alert" transition:pop={{ y: 14 }}><Icon name="warn" size={15} />{app.toast}</div>{/if}
 
 <style>
-  .shell { display: grid; grid-template-columns: 196px 1fr; height: 100%; }
-  nav { background: var(--panel); border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; }
-  .add { margin: 0 2px 8px; padding: 9px; }
-  h3 { margin: 12px 10px 4px; font-size: 11.5px; font-weight: 600; color: var(--dim); }
-  .item { display: flex; justify-content: space-between; text-align: left; padding: 5px 10px; flex: none; }
-  .item[aria-current='true'] { background: var(--raise); border-color: var(--line); }
-  .settings { margin-top: auto; }
-  main { display: grid; grid-template-rows: auto 1fr auto auto; min-width: 0; min-height: 0; }
-  header { display: flex; gap: 6px; padding: 12px 14px; align-items: center; border-bottom: 1px solid var(--line); }
-  header input { width: 170px !important; }
-  .gap { flex: 1; }
-  .list { overflow-y: auto; outline: none; }
-  .empty { display: grid; justify-items: center; gap: 6px; padding-top: 18vh; }
-  .empty strong { font-size: 18px; font-weight: 600; }
-  .empty p { margin: 0 0 10px; }
-  footer { display: flex; gap: 18px; padding: 7px 16px; border-top: 1px solid var(--line); background: var(--panel); }
-  .total { color: var(--yuzu); min-width: 82px; }
-  .toast { position: fixed; bottom: 48px; left: 50%; translate: -50%; background: var(--raise); border: 1px solid var(--bad); border-radius: 9px; padding: 10px 16px; max-width: 70vw; box-shadow: 0 8px 30px #0006; }
+  header { display: flex; align-items: center; gap: 3px; height: 56px; padding: 0 10px 0 16px; }
+  .gap { flex: 1; align-self: stretch; }
+  .sep { width: 1px; height: 18px; background: var(--line); margin: 0 7px; }
+  .tabs { position: relative; display: flex; }
+  .pill { position: absolute; inset: 0 auto 0 0; border-radius: 9px; background: var(--press); transition: transform 0.32s cubic-bezier(0.3, 1.25, 0.45, 1), width 0.32s cubic-bezier(0.3, 1.25, 0.45, 1); }
+  .tabs button { position: relative; background: none; box-shadow: none; padding: 6px 13px; color: var(--dim); transition: color 0.2s; font-weight: 500; }
+  .tabs button:hover, .tabs button[aria-current='true'] { color: var(--text); }
+  .n { margin-left: 6px; font-size: 11.5px; opacity: 0.65; }
+  .find { display: flex; align-items: center; position: relative; color: var(--dim); margin-right: 4px; }
+  .find :global(svg) { position: absolute; left: 10px; pointer-events: none; }
+  .find input { width: 116px; padding: 6px 8px 6px 31px; border-radius: 9px; background: var(--hover); box-shadow: none; color: var(--text); transition: width 0.28s cubic-bezier(0.3, 1.1, 0.45, 1); }
+  .find input:focus { width: 190px; }
+  .win { color: var(--dim); }
+  .swap { display: grid; animation: swap 0.22s ease-out; }
+  @keyframes swap { from { scale: 0.5; opacity: 0; } }
+  main { display: flex; min-height: 0; height: calc(100% - 56px); }
+  .stage { position: relative; flex: 1; min-width: 0; }
+  .list { height: 100%; overflow-y: auto; padding: 4px 16px 92px; }
+  .col { max-width: 860px; margin: 0 auto; }
+  .empty { display: grid; justify-items: center; gap: 5px; padding-top: 9vh; text-align: center; }
+  .empty strong { font: 600 19px 'Segoe UI Variable Display', 'Segoe UI', sans-serif; color: var(--text); margin-top: 16px; }
+  .side { flex: none; overflow: hidden; }
+  .veil { position: fixed; inset: 0; z-index: 9; }
+  .menu { position: fixed; z-index: 10; min-width: 190px; padding: 6px; border-radius: 13px; background: var(--raise); box-shadow: var(--shadow); display: grid; transform-origin: top left; }
+  .menu button { text-align: left; background: none; box-shadow: none; padding: 6px 11px; border-radius: 8px; transition: background 0.12s; }
+  .menu button:hover, .menu button:focus-visible { background: var(--press); outline: none; }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 10px; width: auto; }
+  .toast { position: fixed; top: 64px; left: 50%; margin-left: -190px; width: 380px; display: flex; gap: 9px; align-items: center; background: var(--raise); border-radius: 13px; padding: 11px 15px; box-shadow: var(--shadow); z-index: 20; }
+  .toast :global(svg) { color: var(--accent); flex: none; }
 </style>

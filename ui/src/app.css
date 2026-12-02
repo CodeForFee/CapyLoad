@@ -1,50 +1,70 @@
+/* One accent. It marks what is alive: progress, speed, focus. Everything else is ink on paper. */
 :root {
-  --bg: #1a1612; --panel: #221d18; --raise: #2c2620; --line: #3a322a;
-  --text: #f1e9de; --dim: #a99c8b; --yuzu: #f2b632; --on-yuzu: #241a05;
-  --water: #5fb3a8; --ok: #8fbf6a; --bad: #ef7f63; --track: #352d26;
-  --num: Bahnschrift, 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
-  color-scheme: dark;
-}
-:root[data-theme='light'] {
-  --bg: #eef0ec; --panel: #f8f9f6; --raise: #ffffff; --line: #d3d8cf;
-  --text: #22271f; --dim: #5d6657; --yuzu: #c98a00; --on-yuzu: #1d1400;
-  --water: #1f7f74; --ok: #47792a; --bad: #b8402a; --track: #dde2d9;
+  --bg: #fbfbfa; --side: #f4f4f2; --group: #f2f2f0; --raise: #ffffff; --field: #ffffff;
+  --text: #191815; --dim: #6d6b65; --line: rgb(25 24 21 / 0.1); --hover: rgb(25 24 21 / 0.045); --press: rgb(25 24 21 / 0.085);
+  --accent: #b9650f; --track: rgb(25 24 21 / 0.1);
+  --shadow: 0 14px 44px rgb(25 24 21 / 0.15), 0 2px 8px rgb(25 24 21 / 0.07), 0 0 0 0.5px rgb(25 24 21 / 0.12);
   color-scheme: light;
+}
+:root[data-theme='dark'] {
+  --bg: #171614; --side: #1d1c1a; --group: #22211e; --raise: #262522; --field: #1c1b19;
+  --text: #f3f1ec; --dim: #a09c93; --line: rgb(243 241 236 / 0.1); --hover: rgb(243 241 236 / 0.05); --press: rgb(243 241 236 / 0.1);
+  --accent: #eba44a; --track: rgb(243 241 236 / 0.13);
+  --shadow: 0 18px 56px rgb(0 0 0 / 0.55), 0 0 0 0.5px rgb(243 241 236 / 0.14);
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 body {
   background: var(--bg); color: var(--text); user-select: none; cursor: default; overflow: hidden;
-  font: 13px/1.45 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+  font: 13px/1.4 'Segoe UI Variable Text', 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums;
 }
 button, input, textarea, select { font: inherit; color: inherit; }
-button {
-  border: 1px solid var(--line); background: var(--raise); border-radius: 7px; padding: 6px 12px; white-space: nowrap;
-}
-button:hover:not(:disabled) { border-color: var(--dim); }
-button:disabled { opacity: 0.45; }
-button.primary { background: var(--yuzu); border-color: var(--yuzu); color: var(--on-yuzu); font-weight: 600; }
-button.ghost { border-color: transparent; background: none; }
-button.ghost:hover:not(:disabled) { background: var(--raise); }
+button { border: 0; border-radius: 9px; padding: 6px 14px; background: var(--press); white-space: nowrap; transition: background 0.16s, scale 0.16s, opacity 0.16s; }
+button:hover:not(:disabled) { background: color-mix(in srgb, var(--press) 100%, var(--text) 6%); }
+button:active:not(:disabled) { scale: 0.96; }
+button:disabled { opacity: 0.35; }
+button.primary { background: var(--text); color: var(--bg); font-weight: 550; }
+button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 86%, var(--bg)); }
+button.icon { display: grid; place-items: center; width: 34px; height: 32px; padding: 0; background: none; color: var(--dim); flex: none; }
+button.icon:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+button.icon[aria-pressed='true'] { background: var(--press); color: var(--text); }
 input:not([type='checkbox']), textarea, select {
-  background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; width: 100%; user-select: text;
+  background: var(--field); border: 0; border-radius: 9px; padding: 6px 10px; width: 100%; min-width: 0; user-select: text;
+  box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow 0.16s;
 }
-:focus-visible { outline: 2px solid var(--yuzu); outline-offset: 1px; }
-input[type='checkbox'] { accent-color: var(--yuzu); width: 16px; height: 16px; margin: 0; }
-.num { font-family: var(--num); font-variant-numeric: tabular-nums; }
+::placeholder { color: var(--dim); opacity: 0.85; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input:not([type='checkbox']):focus-visible, textarea:focus-visible, select:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--accent); }
+input.switch { appearance: none; width: 38px; height: 22px; margin: 0; border-radius: 11px; background: var(--track); position: relative; flex: none; transition: background 0.22s; }
+input.switch::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 9px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  transition: translate 0.26s cubic-bezier(0.3, 1.35, 0.5, 1), width 0.16s;
+}
+input.switch:active::after { width: 22px; }
+input.switch:checked { background: var(--accent); }
+input.switch:checked::after { translate: 16px 0; }
+input.switch:checked:active::after { translate: 12px 0; }
+input[type='checkbox']:not(.switch) { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; flex: none; }
 .dim { color: var(--dim); }
-.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-::-webkit-scrollbar { width: 10px; }
-::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; border: 2px solid var(--bg); }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+::-webkit-scrollbar { width: 9px; }
+::-webkit-scrollbar-thumb { background: var(--track); border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--dim); }
 dialog {
-  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 0;
-  width: min(560px, calc(100vw - 40px)); max-height: calc(100vh - 40px); box-shadow: 0 24px 60px #0008;
+  background: var(--bg); color: var(--text); border: 0; border-radius: 18px; padding: 0; width: min(510px, calc(100vw - 40px));
+  max-height: calc(100vh - 50px); box-shadow: var(--shadow);
 }
-dialog::backdrop { background: #0007; }
-dialog form { padding: 20px 22px; display: grid; gap: 14px; }
-dialog h2 { margin: 0; font-size: 17px; font-weight: 600; }
-dialog label { display: grid; gap: 5px; }
-dialog label.row { grid-template-columns: auto 1fr; align-items: center; gap: 9px; }
-dialog .foot { display: flex; gap: 8px; justify-content: flex-end; }
-dialog .with { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+dialog::backdrop { background: color-mix(in srgb, var(--bg) 62%, transparent); }
+dialog form { padding: 22px 24px; display: grid; gap: 15px; }
+dialog h2 { margin: 0; font: 600 18px 'Segoe UI Variable Display', 'Segoe UI', sans-serif; }
+.foot { display: flex; gap: 8px; justify-content: flex-end; }
+.foot button { min-width: 80px; }
+/* Rounded box, one control per row, hairlines between. */
+.group { background: var(--group); border-radius: 13px; padding: 0 14px; display: grid; min-width: 0; }
+.group > * { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 6px 0; min-width: 0; }
+.group > * + * { border-top: 1px solid var(--line); }
+.group > * > span:first-child { flex: 1; }
+.group input:not([type='checkbox']), .group select { width: 172px; flex: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

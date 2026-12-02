@@ -13,7 +13,7 @@
   {:else if !list}<div class="dim">{t('probing')}</div>
   {:else}
     <div class="files">
-      {#each list as f}<div><span class="clip" title={f.name}>{f.name}</span><span class="num dim">{bytes(f.size)}</span></div>{/each}
+      {#each list as f}<div><span class="clip" title={f.name}>{f.name}</span><span class="dim">{bytes(f.size)}</span></div>{/each}
     </div>
   {/if}
   <div class="foot"><button class="primary">{t('close')}</button></div>
@@ -22,5 +22,5 @@
 <style>
   .files { max-height: 50vh; overflow-y: auto; display: grid; gap: 3px; }
   .files div { display: grid; grid-template-columns: 1fr auto; gap: 14px; content-visibility: auto; contain-intrinsic-size: auto 19px; }
-  .bad { color: var(--bad); }
+  .bad { color: var(--accent); }
 </style>

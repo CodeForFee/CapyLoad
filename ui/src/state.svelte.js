@@ -48,7 +48,22 @@ const guess = (url) => {
   }
 };
 export const nameOf = (i) => i.name ?? guess(i.url);
-export const typeOf = (i) => byExt.get(nameOf(i).split('.').pop().toLowerCase()) ?? 'Other';
+/** Engine errors are English; explain the common ones in the user's language. */
+export function errorOf(i) {
+  const e = i.error ?? '';
+  const http = e.match(/HTTP (\d{3})/)?.[1];
+  if (i.changed) return t('changedMsg');
+  if (http === '401' || http === '403') return t('eDenied', http);
+  if (http === '404' || http === '410') return t('eGone', http);
+  if (http === '429' || http === '503') return t('eBusy', http);
+  if (http) return t('eHttp', http);
+  if (/^(network|connection)/.test(e)) return t('eNet');
+  if (e.startsWith('not enough disk')) return t('eSpace');
+  if (e.startsWith('checksum')) return t('eSum');
+  if (/DRM/.test(e)) return t('eDrm');
+  return e;
+}
+export const typeOf = (i) => (i.kind === 'site' || i.kind === 'hls') && !/\.\w{2,4}$/.test(nameOf(i)) ? (i.format === 'audio' ? 'Music' : 'Video') : byExt.get(nameOf(i).split('.').pop().toLowerCase()) ?? 'Other';
 
 export function bytes(n) {
   if (!n) return '0 B';
