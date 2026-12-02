@@ -1,0 +1,264 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use capy_engine::queue::{Add, Event, Item, Live, Manager, Settings};
+use capy_engine::http;
+use serde::Serialize;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::time::Duration;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager as _, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_notification::NotificationExt;
+
+type Mgr<'a> = State<'a, Arc<Manager>>;
+type Res<T> = Result<T, String>;
+
+fn msg(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+#[derive(Serialize)]
+struct Boot {
+    items: Vec<Item>,
+    settings: Settings,
+    version: &'static str,
+}
+
+#[tauri::command]
+fn boot(m: Mgr) -> Boot {
+    Boot { items: m.items(), settings: m.settings(), version: env!("CARGO_PKG_VERSION") }
+}
+
+#[derive(Serialize)]
+struct ProbeInfo {
+    name: String,
+    total: Option<u64>,
+    ranges: bool,
+    mime: Option<String>,
+}
+
+#[tauri::command]
+async fn probe(url: String, m: Mgr<'_>) -> Res<ProbeInfo> {
+    let mut req = http::Request::new(&url, "");
+    req.proxy = Some(m.settings().proxy).filter(|p| !p.is_empty());
+    let c = http::clients(&req).map_err(msg)?;
+    let p = tokio::time::timeout(Duration::from_secs(20), http::probe(&c[0], &url)).await;
+    let p = p.map_err(msg)?.map_err(msg)?;
+    Ok(ProbeInfo { name: p.name, total: p.remote.total, ranges: p.remote.ranges, mime: p.mime })
+}
+
+#[tauri::command]
+fn add(req: Add, m: Mgr) -> Res<i64> {
+    m.add(req).map_err(msg)
+}
+
+#[tauri::command]
+fn pause(ids: Vec<i64>, m: Mgr) {
+    ids.into_iter().for_each(|id| m.pause(id));
+}
+
+#[tauri::command]
+fn resume(ids: Vec<i64>, restart: bool, m: Mgr) {
+    ids.into_iter().for_each(|id| m.resume(id, restart));
+}
+
+#[tauri::command]
+async fn remove(ids: Vec<i64>, delete_file: bool, m: Mgr<'_>) -> Res<()> {
+    for id in ids {
+        m.remove(id, delete_file).await.map_err(msg)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_url(id: i64, url: String, m: Mgr) -> Res<()> {
+    m.set_url(id, &url).map_err(msg)
+}
+
+#[tauri::command]
+fn set_settings(settings: Settings, m: Mgr) -> Res<()> {
+    m.set_settings(settings).map_err(msg)
+}
+
+/// Takes an id, never a path: the page cannot make the app launch arbitrary files.
+#[tauri::command]
+fn open_item(id: i64, reveal: bool, m: Mgr) -> Res<()> {
+    let item = m.item(id).ok_or("not found")?;
+    let path = item.path().unwrap_or(item.dir.clone());
+    if reveal || !item.status.is_done() {
+        let mut arg = std::ffi::OsString::from("/select,");
+        arg.push(if path.exists() { &path } else { &item.dir });
+        // explorer.exe returns 1 even on success.
+        Command::new("explorer.exe").arg(arg).spawn().map_err(msg)?;
+        return Ok(());
+    }
+    if !path.is_file() {
+        return Err("missing".into());
+    }
+    Command::new("explorer.exe").arg(path).spawn().map_err(msg)?;
+    Ok(())
+}
+
+/// Live ticks exist only while there is a window to show them.
+fn spawn_ticker(app: AppHandle) {
+    static ON: AtomicBool = AtomicBool::new(false);
+    if ON.swap(true, SeqCst) {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let mut quiet = false;
+        while app.get_webview_window("main").is_some() {
+            let live: Vec<Live> = app.state::<Arc<Manager>>().live();
+            if !(live.is_empty() && quiet) {
+                quiet = live.is_empty();
+                let _ = app.emit("live", live);
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        ON.store(false, SeqCst);
+    });
+}
+
+fn show(app: &AppHandle) {
+    let app = app.clone();
+    // Creating a webview inside an event handler deadlocks on Windows.
+    std::thread::spawn(move || {
+        let w = match app.get_webview_window("main") {
+            Some(w) => w,
+            None => {
+                let b = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+                    .title("CapyLoad")
+                    .inner_size(1060.0, 680.0)
+                    .min_inner_size(720.0, 460.0)
+                    .disable_drag_drop_handler()
+                    // Software rendering in the browser process: 90 MB instead of 256 MB for this window.
+                    // The --disable-features list is wry's default, which setting any argument replaces.
+                    .additional_browser_args(
+                        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu --in-process-gpu",
+                    )
+                    .background_color(tauri::window::Color(26, 22, 18, 255));
+                match b.build() {
+                    Ok(w) => w,
+                    Err(e) => return eprintln!("{e}"),
+                }
+            }
+        };
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        spawn_ticker(app);
+    });
+}
+
+fn add_args(app: &AppHandle, args: &[String]) {
+    let m = app.state::<Arc<Manager>>();
+    for a in args.iter().filter(|a| a.starts_with("http://") || a.starts_with("https://")) {
+        let _ = m.add(Add { url: a.clone(), ..Add::default() });
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            add_args(app, &args);
+            show(app);
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .invoke_handler(tauri::generate_handler![
+            boot,
+            probe,
+            add,
+            pause,
+            resume,
+            remove,
+            set_url,
+            set_settings,
+            open_item
+        ])
+        .setup(move |app| {
+            let h = app.handle().clone();
+            // CAPYLOAD_DATA: portable installs and tests.
+            let dir = match std::env::var_os("CAPYLOAD_DATA") {
+                Some(d) => PathBuf::from(d),
+                None => app.path().app_local_data_dir()?,
+            };
+            std::fs::create_dir_all(&dir)?;
+            let ev = h.clone();
+            let _rt = tauri::async_runtime::handle().inner().enter();
+            let m = Manager::open(&dir.join("capy.db"), move |e| {
+                if let Event::Finished { item } = &e
+                    && ev.state::<Arc<Manager>>().settings().notify
+                {
+                    let body = item.name.clone().unwrap_or_default();
+                    let _ = ev.notification().builder().title("CapyLoad").body(body).show();
+                }
+                if ev.get_webview_window("main").is_some() {
+                    let _ = ev.emit("item", e);
+                }
+            })?;
+            app.manage(m.clone());
+
+            let vi = m.settings().lang == "vi";
+            let t = |v: &'static str, e: &'static str| if vi { v } else { e };
+            let item = |id: &str, text: &str| MenuItem::with_id(&h, id, text, true, None::<&str>);
+            let menu = Menu::with_items(
+                &h,
+                &[
+                    &item("open", t("Mở CapyLoad", "Open CapyLoad"))?,
+                    &item("resume", t("Tiếp tục tất cả", "Resume all"))?,
+                    &item("pause", t("Tạm dừng tất cả", "Pause all"))?,
+                    &item("quit", t("Thoát", "Quit"))?,
+                ],
+            )?;
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("CapyLoad")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, e| {
+                    let m = app.state::<Arc<Manager>>().inner().clone();
+                    match e.id.as_ref() {
+                        "open" => show(app),
+                        "pause" => m.items().iter().for_each(|i| m.pause(i.id)),
+                        "resume" => {
+                            m.items().iter().for_each(|i| m.resume(i.id, false));
+                        }
+                        "quit" => {
+                            let app = app.clone();
+                            tauri::async_runtime::spawn(async move {
+                                m.shutdown().await;
+                                app.exit(0);
+                            });
+                        }
+                        _ => {}
+                    }
+                })
+                .on_tray_icon_event(|t, e| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                        show(t.app_handle());
+                    }
+                })
+                .build(app)?;
+
+            m.pump();
+            add_args(&h, &args);
+            if !args.iter().any(|a| a == "--tray") {
+                show(&h);
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("CapyLoad could not start");
+
+    app.run(|_, e| {
+        // Closing the window destroys the webview; downloads go on in the tray.
+        if let RunEvent::ExitRequested { api, code: None, .. } = e {
+            api.prevent_exit();
+        }
+    });
+}

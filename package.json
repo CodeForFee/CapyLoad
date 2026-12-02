@@ -1,0 +1,19 @@
+{
+  "name": "capyload",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@tauri-apps/api": "~2.13.0",
+    "@tauri-apps/cli": "~2.13.0",
+    "@tauri-apps/plugin-dialog": "~2.9.0",
+    "svelte": "^5.59.2",
+    "vite": "~8.4.0"
+  }
+}

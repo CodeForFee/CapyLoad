@@ -136,6 +136,18 @@ pub fn choose(disposition: Option<&str>, url: &str, mime: Option<&str>) -> Strin
     n
 }
 
+pub fn category(name: &str) -> &'static str {
+    match name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).as_deref().unwrap_or("") {
+        "mp4" | "mkv" | "webm" | "avi" | "mov" | "flv" | "wmv" | "m4v" | "ts" | "mpg" | "mpeg" | "3gp" => "Video",
+        "mp3" | "m4a" | "flac" | "wav" | "ogg" | "opus" | "aac" | "wma" => "Music",
+        "zip" | "rar" | "7z" | "tar" | "gz" | "xz" | "bz2" | "zst" | "iso" | "img" => "Archives",
+        "exe" | "msi" | "msix" | "apk" | "appx" | "bat" | "cmd" | "ps1" | "jar" => "Programs",
+        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "epub" | "csv" | "odt" | "rtf" => "Documents",
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "svg" | "bmp" | "avif" | "heic" | "psd" => "Images",
+        _ => "Other",
+    }
+}
+
 pub fn part_path(p: &Path) -> PathBuf {
     append(p, ".capy")
 }

@@ -3,7 +3,9 @@ pub mod disk;
 pub mod filename;
 pub mod http;
 pub mod platform;
+pub mod queue;
 pub mod segment;
+pub mod store;
 
 use std::path::PathBuf;
 use std::sync::Mutex;

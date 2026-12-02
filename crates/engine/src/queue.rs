@@ -1,0 +1,474 @@
+//! The download list: what runs, what waits, what happens when one ends.
+use crate::store::Store;
+use crate::{Bottleneck, CancellationToken, Error, Limiter, Stats, filename, http};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const AUTO_RETRIES: u32 = 10;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    #[default]
+    Queued,
+    Running,
+    Paused,
+    Done,
+    Error,
+}
+
+impl Status {
+    pub fn is_done(self) -> bool {
+        self == Status::Done
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Item {
+    pub id: i64,
+    pub url: String,
+    pub mirrors: Vec<String>,
+    pub dir: PathBuf,
+    pub name: Option<String>,
+    pub sha256: Option<String>,
+    pub status: Status,
+    pub total: u64,
+    pub done: u64,
+    pub error: Option<String>,
+    /// The remote file changed: only an explicit restart may throw the partial data away.
+    pub changed: bool,
+    pub restart: bool,
+    pub categorize: bool,
+    pub created: u64,
+    pub finished: u64,
+    #[serde(skip)]
+    pub headers: Vec<(String, String)>,
+}
+
+impl Item {
+    pub fn path(&self) -> Option<PathBuf> {
+        Some(self.dir.join(self.name.as_ref()?))
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub dir: PathBuf,
+    pub categorize: bool,
+    pub max_parallel: usize,
+    pub max_conns: usize,
+    /// Bytes per second, 0 = unlimited.
+    pub limit: u64,
+    pub proxy: String,
+    pub lang: String,
+    pub theme: String,
+    pub notify: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
+        Settings {
+            dir: home.join("Downloads"),
+            categorize: true,
+            max_parallel: 4,
+            max_conns: 128,
+            limit: 0,
+            proxy: String::new(),
+            lang: "vi".into(),
+            theme: "system".into(),
+            notify: true,
+        }
+    }
+}
+
+/// What the caller may choose when adding a link.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Add {
+    pub url: String,
+    pub mirrors: Vec<String>,
+    pub dir: Option<PathBuf>,
+    pub name: Option<String>,
+    pub sha256: Option<String>,
+    pub headers: Vec<(String, String)>,
+    pub paused: bool,
+}
+
+/// Live numbers of one running download.
+#[derive(Clone, Serialize)]
+pub struct Live {
+    pub id: i64,
+    pub total: u64,
+    pub done: u64,
+    pub received: u64,
+    pub conns: u32,
+    pub target: u32,
+    pub resumable: bool,
+    pub bottleneck: Bottleneck,
+    pub active: Vec<(u64, u64)>,
+    pub name: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Event {
+    Changed { item: Box<Item> },
+    Finished { item: Box<Item> },
+    Removed { id: i64 },
+}
+
+struct Run {
+    stats: Arc<Stats>,
+    cancel: CancellationToken,
+}
+
+struct State {
+    items: Vec<Item>,
+    running: HashMap<i64, Run>,
+    settings: Settings,
+    next_id: i64,
+    closing: bool,
+}
+
+pub struct Manager {
+    st: Mutex<State>,
+    store: Store,
+    limiter: Arc<Limiter>,
+    notify: Box<dyn Fn(Event) + Send + Sync>,
+    idle: tokio::sync::Notify,
+    /// Callers include UI threads, which have no runtime of their own.
+    rt: tokio::runtime::Handle,
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+impl Manager {
+    /// Must be called inside a tokio runtime; everything else may be called from any thread.
+    pub fn open(db: &Path, notify: impl Fn(Event) + Send + Sync + 'static) -> Result<Arc<Manager>, Error> {
+        let store = Store::open(db)?;
+        let settings = store.settings()?;
+        let mut items = store.items()?;
+        for i in &mut items {
+            // Interrupted by a crash or exit: pick up where it stopped.
+            if i.status == Status::Running {
+                i.status = Status::Queued;
+            }
+        }
+        let limiter = Arc::new(Limiter::default());
+        limiter.set(settings.limit);
+        let next_id = items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
+        Ok(Arc::new(Manager {
+            st: Mutex::new(State { items, running: HashMap::new(), settings, next_id, closing: false }),
+            store,
+            limiter,
+            notify: Box::new(notify),
+            idle: tokio::sync::Notify::new(),
+            rt: tokio::runtime::Handle::current(),
+        }))
+    }
+
+    pub fn items(&self) -> Vec<Item> {
+        self.st.lock().unwrap().items.clone()
+    }
+
+    pub fn item(&self, id: i64) -> Option<Item> {
+        self.st.lock().unwrap().items.iter().find(|i| i.id == id).cloned()
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.st.lock().unwrap().settings.clone()
+    }
+
+    pub fn set_settings(self: &Arc<Self>, mut s: Settings) -> Result<(), Error> {
+        s.max_parallel = s.max_parallel.clamp(1, 64);
+        s.max_conns = s.max_conns.clamp(1, 256);
+        self.store.save_settings(&s)?;
+        self.limiter.set(s.limit);
+        self.st.lock().unwrap().settings = s;
+        self.pump();
+        Ok(())
+    }
+
+    pub fn live(&self) -> Vec<Live> {
+        let st = self.st.lock().unwrap();
+        st.running
+            .iter()
+            .map(|(&id, r)| {
+                let s = &r.stats;
+                Live {
+                    id,
+                    total: s.total.load(Relaxed),
+                    done: s.done.load(Relaxed),
+                    received: s.received.load(Relaxed),
+                    conns: s.conns.load(Relaxed),
+                    target: s.target.load(Relaxed),
+                    resumable: s.resumable.load(Relaxed),
+                    bottleneck: *s.bottleneck.lock().unwrap(),
+                    active: s.active.lock().unwrap().clone(),
+                    name: file_name(&s.path.lock().unwrap()),
+                }
+            })
+            .collect()
+    }
+
+    pub fn add(self: &Arc<Self>, a: Add) -> Result<i64, Error> {
+        for u in std::iter::once(&a.url).chain(&a.mirrors) {
+            match url::Url::parse(u.trim()) {
+                Ok(p) if matches!(p.scheme(), "http" | "https") => {}
+                _ => return Err(Error::Other(format!("unsupported link: {u}"))),
+            }
+        }
+        let item = {
+            let mut st = self.st.lock().unwrap();
+            let item = Item {
+                id: st.next_id,
+                url: a.url.trim().into(),
+                mirrors: a.mirrors,
+                categorize: st.settings.categorize && a.dir.is_none(),
+                dir: a.dir.unwrap_or_else(|| st.settings.dir.clone()),
+                name: a.name.map(|n| filename::sanitize(&n)),
+                sha256: a.sha256.filter(|s| !s.is_empty()),
+                status: if a.paused { Status::Paused } else { Status::Queued },
+                created: now(),
+                headers: a.headers,
+                ..Item::default()
+            };
+            self.store.save(&item)?;
+            st.next_id += 1;
+            st.items.push(item.clone());
+            item
+        };
+        let id = item.id;
+        (self.notify)(Event::Changed { item: Box::new(item) });
+        self.pump();
+        Ok(id)
+    }
+
+    /// Apply `f`, persist, tell the UI.
+    fn edit(&self, id: i64, f: impl FnOnce(&mut Item)) -> Option<Item> {
+        let item = {
+            let mut st = self.st.lock().unwrap();
+            let i = st.items.iter_mut().find(|i| i.id == id)?;
+            f(i);
+            i.clone()
+        };
+        // The list in memory stays right even if the disk is full; say so instead of hiding it.
+        if let Err(e) = self.store.save(&item) {
+            eprintln!("{e}");
+        }
+        (self.notify)(Event::Changed { item: Box::new(item.clone()) });
+        Some(item)
+    }
+
+    pub fn pause(self: &Arc<Self>, id: i64) {
+        let running = {
+            let st = self.st.lock().unwrap();
+            st.running.get(&id).inspect(|r| r.cancel.cancel()).is_some()
+        };
+        if !running {
+            self.edit(id, |i| {
+                if i.status == Status::Queued {
+                    i.status = Status::Paused
+                }
+            });
+        }
+    }
+
+    pub fn resume(self: &Arc<Self>, id: i64, restart: bool) {
+        self.edit(id, |i| {
+            if matches!(i.status, Status::Paused | Status::Error) {
+                i.status = Status::Queued;
+                i.error = None;
+                i.restart = restart;
+                i.changed = false;
+            }
+        });
+        self.pump();
+    }
+
+    /// New address for the same file (expired link); keeps what is already on disk.
+    pub fn set_url(self: &Arc<Self>, id: i64, url: &str) -> Result<(), Error> {
+        match url::Url::parse(url.trim()) {
+            Ok(p) if matches!(p.scheme(), "http" | "https") => {}
+            _ => return Err(Error::Other(format!("unsupported link: {url}"))),
+        }
+        self.edit(id, |i| i.url = url.trim().into());
+        self.resume(id, false);
+        Ok(())
+    }
+
+    pub async fn remove(self: &Arc<Self>, id: i64, delete_file: bool) -> Result<(), Error> {
+        // Take it out of the list first, so nothing restarts it; then wait for the writers to let go.
+        let item = {
+            let mut st = self.st.lock().unwrap();
+            let Some(k) = st.items.iter().position(|i| i.id == id) else { return Ok(()) };
+            if let Some(r) = st.running.get(&id) {
+                r.cancel.cancel();
+            }
+            st.items.remove(k)
+        };
+        let mut item = item;
+        loop {
+            let wait = self.idle.notified();
+            let path = {
+                let st = self.st.lock().unwrap();
+                st.running.get(&id).map(|r| r.stats.path.lock().unwrap().clone())
+            };
+            match path {
+                Some(p) => {
+                    if let Some(p) = p {
+                        item.dir = p.parent().unwrap_or(Path::new("")).into();
+                        item.name = file_name(&Some(p));
+                    }
+                    let _ = tokio::time::timeout(Duration::from_millis(200), wait).await;
+                }
+                None => break,
+            }
+        }
+        self.store.delete(id)?;
+        (self.notify)(Event::Removed { id });
+        if let Some(p) = item.path() {
+            if !item.status.is_done() {
+                // Only this item's own partial data.
+                let _ = std::fs::remove_file(filename::part_path(&p));
+                let _ = std::fs::remove_file(filename::journal_path(&p));
+            } else if delete_file {
+                std::fs::remove_file(p)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Start whatever the limits allow.
+    pub fn pump(self: &Arc<Self>) {
+        loop {
+            let (item, stats, cancel) = {
+                let mut st = self.st.lock().unwrap();
+                if st.closing || st.running.len() >= st.settings.max_parallel {
+                    return;
+                }
+                let Some(i) = st.items.iter_mut().find(|i| i.status == Status::Queued) else { return };
+                i.status = Status::Running;
+                let item = i.clone();
+                let run = Run { stats: Arc::default(), cancel: CancellationToken::new() };
+                run.stats.total.store(item.total, Relaxed);
+                run.stats.done.store(item.done, Relaxed);
+                let out = (item, run.stats.clone(), run.cancel.clone());
+                st.running.insert(out.0.id, run);
+                out
+            };
+            self.edit(item.id, |_| {});
+            let me = self.clone();
+            self.rt.spawn(async move { me.run(item, stats, cancel).await });
+        }
+    }
+
+    async fn run(self: Arc<Self>, item: Item, stats: Arc<Stats>, cancel: CancellationToken) {
+        let s = self.settings();
+        let mut req = http::Request::new(&item.url, &item.dir);
+        req.urls.extend(item.mirrors.iter().cloned());
+        req.headers = item.headers.clone();
+        req.name = item.name.clone();
+        req.sha256 = item.sha256.clone();
+        req.restart = item.restart;
+        req.categorize = item.categorize;
+        req.max_conns = s.max_conns;
+        req.proxy = Some(s.proxy).filter(|p| !p.is_empty());
+        req.limiter = self.limiter.clone();
+
+        let mut tries = 0;
+        let res = loop {
+            let before = stats.received.load(Relaxed);
+            // Its own task, so a panic is one failed download rather than a stuck queue slot.
+            let (r2, s2, c2) = (req.clone(), stats.clone(), cancel.clone());
+            let r = tokio::spawn(async move { http::download(&r2, &s2, &c2).await })
+                .await
+                .unwrap_or_else(|e| Err(Error::Other(e.to_string())));
+            self.pin(&item, &stats, &mut req);
+            let transient = matches!(
+                r,
+                Err(Error::Net(_) | Error::Stalled | Error::Truncated | Error::Throttled { .. } | Error::Status(500..))
+            );
+            if stats.received.load(Relaxed) > before {
+                tries = 0;
+            }
+            if !transient || cancel.is_cancelled() || tries == AUTO_RETRIES {
+                break r;
+            }
+            tries += 1;
+            let wait = Duration::from_secs((3 << tries.min(4)).min(60));
+            if tokio::time::timeout(wait, cancel.cancelled()).await.is_ok() {
+                break Err(Error::Paused);
+            }
+        };
+        self.st.lock().unwrap().running.remove(&item.id);
+        self.idle.notify_waiters();
+        let closing = self.st.lock().unwrap().closing;
+        let done = self.edit(item.id, |i| {
+            i.total = stats.total.load(Relaxed);
+            i.done = stats.done.load(Relaxed);
+            match res {
+                Ok(p) => {
+                    i.status = Status::Done;
+                    i.finished = now();
+                    i.total = i.done;
+                    i.restart = false;
+                    i.headers.clear();
+                    i.dir = p.parent().unwrap_or(Path::new("")).into();
+                    i.name = file_name(&Some(p));
+                }
+                // Exiting the app is not the user pausing: resume on the next start.
+                Err(Error::Paused) => i.status = if closing { Status::Queued } else { Status::Paused },
+                Err(e) => {
+                    i.status = Status::Error;
+                    i.changed = matches!(e, Error::RemoteChanged);
+                    i.error = Some(e.to_string());
+                }
+            }
+        });
+        if let Some(item) = done.filter(|i| i.status.is_done()) {
+            (self.notify)(Event::Finished { item: Box::new(item) });
+        }
+        self.pump();
+    }
+
+    /// Once the target path is known it is fixed, so every later attempt resumes the same file.
+    fn pin(&self, item: &Item, stats: &Stats, req: &mut http::Request) {
+        let Some(p) = stats.path.lock().unwrap().clone() else { return };
+        let (dir, name) = (p.parent().unwrap_or(Path::new("")).to_path_buf(), file_name(&Some(p.clone())));
+        (req.dir, req.name, req.categorize, req.restart) = (dir.clone(), name.clone(), false, false);
+        self.edit(item.id, |i| {
+            (i.dir, i.name, i.categorize, i.restart) = (dir, name, false, false);
+            i.total = stats.total.load(Relaxed);
+            i.done = stats.done.load(Relaxed);
+        });
+    }
+
+    /// Stop everything cleanly; anything unfinished is queued for the next start.
+    pub async fn shutdown(&self) {
+        {
+            let mut st = self.st.lock().unwrap();
+            st.closing = true;
+            st.running.values().for_each(|r| r.cancel.cancel());
+        }
+        for _ in 0..100 {
+            if self.st.lock().unwrap().running.is_empty() {
+                return;
+            }
+            let _ = tokio::time::timeout(Duration::from_millis(100), self.idle.notified()).await;
+        }
+    }
+}
+
+fn file_name(p: &Option<PathBuf>) -> Option<String> {
+    Some(p.as_ref()?.file_name()?.to_string_lossy().into_owned())
+}

@@ -6,6 +6,7 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, Prefix};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Security::Cryptography::*;
 use windows_sys::Win32::Storage::FileSystem::*;
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::*;
@@ -83,6 +84,33 @@ pub fn free_space(dir: &Path) -> Option<u64> {
     (unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut free, null_mut(), null_mut()) } != 0).then_some(free)
 }
 
+/// DPAPI: only this Windows user on this machine can read it back.
+pub fn protect(data: &[u8]) -> Option<Vec<u8>> {
+    dpapi(data, true)
+}
+
+pub fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
+    dpapi(data, false)
+}
+
+fn dpapi(data: &[u8], seal: bool) -> Option<Vec<u8>> {
+    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+    let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: null_mut() };
+    unsafe {
+        let ok = if seal {
+            CryptProtectData(&input, null(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        } else {
+            CryptUnprotectData(&input, null_mut(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        };
+        if ok == 0 {
+            return None;
+        }
+        let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(out.pbData as _);
+        Some(v)
+    }
+}
+
 /// While alive: no EcoQoS throttling of this process and no idle sleep.
 pub struct KeepAwake(HANDLE);
 unsafe impl Send for KeepAwake {}
@@ -147,6 +175,9 @@ mod tests {
         assert!(super::buffer_budget() >= 16 << 20);
         assert!(super::free_space(&dir).unwrap() > 0);
         drop(super::KeepAwake::new());
+        let sealed = super::protect(b"cookie").unwrap();
+        assert_ne!(sealed, b"cookie");
+        assert_eq!(super::unprotect(&sealed).unwrap(), b"cookie");
         let f = dir.join(format!("capy-motw-{}.txt", std::process::id()));
         std::fs::write(&f, "x").unwrap();
         super::mark_of_the_web(&f, "https://h.example/p?token=secret").unwrap();

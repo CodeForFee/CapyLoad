@@ -40,6 +40,8 @@ pub struct Request {
     pub local_addrs: Vec<IpAddr>,
     /// Throw partial data away when the remote file changed.
     pub restart: bool,
+    /// Put the file in a per-type subfolder, once its name is known.
+    pub categorize: bool,
     pub limiter: Arc<Limiter>,
 }
 
@@ -55,6 +57,7 @@ impl Request {
             proxy: None,
             local_addrs: vec![],
             restart: false,
+            categorize: false,
             limiter: Arc::default(),
         }
     }
@@ -252,7 +255,12 @@ impl Drop for Reserved {
 /// Pick the target path and whatever an earlier run left for it.
 fn reserve(req: &Request, p: &Probe) -> Result<(Reserved, Intervals), Error> {
     let name = req.name.as_deref().map(filename::sanitize).unwrap_or_else(|| p.name.clone());
-    let wanted = std::path::absolute(req.dir.join(name))?;
+    let mut dir = req.dir.clone();
+    if req.categorize {
+        dir.push(filename::category(&name));
+    }
+    std::fs::create_dir_all(&dir)?;
+    let wanted = std::path::absolute(dir.join(name))?;
     let mut active = ACTIVE.lock().unwrap();
     if !active.contains(&wanted)
         && !wanted.exists()
@@ -283,13 +291,12 @@ pub async fn download(req: &Request, st: &Arc<Stats>, cancel: &CancellationToken
     let clients = clients(req)?;
     let url = req.urls.first().ok_or_else(|| Error::Other("no URL".into()))?;
     let mut p = probe_retry(&clients[0], url, cancel).await?;
-    std::fs::create_dir_all(&req.dir)?;
     let (target, done) = reserve(req, &p)?;
     let path = target.0.clone();
     st.total.store(p.remote.total.unwrap_or(0), Relaxed);
     st.resumable.store(p.remote.ranges, Relaxed);
     *st.path.lock().unwrap() = Some(path.clone());
-    if let (Some(total), Some(free)) = (p.remote.total, platform::free_space(&req.dir)) {
+    if let (Some(total), Some(free)) = (p.remote.total, platform::free_space(path.parent().unwrap())) {
         let needed = total.saturating_sub(done.total());
         if needed > free {
             return Err(Error::DiskFull { needed, free });
@@ -567,7 +574,7 @@ async fn ranged(
         tune.tick(&ctx, max);
         st.conns.store(ctx.conns.load(Relaxed) as u32, Relaxed);
         st.done.store(ctx.disk.written(), Relaxed);
-        *st.active.lock().unwrap() = ctx.plan.lock().unwrap().active();
+        *st.active.lock().unwrap() = ctx.plan.lock().unwrap().pending();
         if saved.elapsed() > CHECKPOINT && saving.as_ref().is_none_or(|h| h.is_finished()) {
             saved = Instant::now();
             let (cp, save) = (ctx.disk.checkpointer(), save.clone());

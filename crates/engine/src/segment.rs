@@ -106,9 +106,9 @@ impl Plan {
         self.segs.iter().all(|s| s.pos >= s.end)
     }
 
-    /// `(next byte, end)` of every running segment, for the UI.
-    pub fn active(&self) -> Vec<(u64, u64)> {
-        self.segs.iter().filter(|s| s.busy && s.pos < s.end).map(|s| (s.pos, s.end)).collect()
+    /// `(next byte, end)` of every unfinished segment, for the UI.
+    pub fn pending(&self) -> Vec<(u64, u64)> {
+        self.segs.iter().filter(|s| s.pos < s.end).map(|s| (s.pos, s.end)).collect()
     }
 }
 
