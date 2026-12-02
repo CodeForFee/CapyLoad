@@ -29,9 +29,16 @@ p { margin: 0; text-wrap: pretty; }
 
 header { display: flex; align-items: center; gap: 12px; padding: 26px 0; font-weight: 700; font-size: 19px; }
 header img { width: 36px; height: 36px; }
-header a { margin-left: auto; font-weight: 500; font-size: 16px; }
+#lang { margin-left: auto; font: inherit; font-size: 15px; font-weight: 700; color: inherit; background: none; border: 1.5px solid var(--line); border-radius: 99px; padding: 3px 14px 5px; cursor: pointer; transition: border-color .2s; }
+#lang:hover { border-color: var(--amber); }
+header a { margin-left: 10px; font-weight: 500; font-size: 16px; }
 
-.hero { padding: clamp(40px, 9vh, 110px) 0 0; }
+.hero { padding: clamp(40px, 9vh, 110px) 0 0; position: relative; }
+.mark { position: absolute; right: -10px; top: clamp(20px, 6vh, 80px); width: min(37vw, 440px); fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.mark path { stroke-dasharray: 1; animation: ink 1.5s ease-out both; }
+.mark .w { stroke: var(--amber); animation-delay: .5s; } .mark .w + .w { opacity: .5; }
+.mark circle { fill: var(--sun); stroke: none; animation: plop .6s 1.2s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes ink { from { stroke-dashoffset: 1; } } @keyframes plop { from { opacity: 0; transform: translateY(-34px); } }
 .hero h1 em { font-style: normal; display: block; padding-left: .62em; color: var(--amber); }
 .lead { display: grid; grid-template-columns: 1fr auto; gap: 24px 60px; align-items: end; margin-top: clamp(30px, 5vh, 56px); }
 .lead p { max-width: 34em; font-size: clamp(18px, 1.7vw, 22px); line-height: 1.5; }
@@ -64,7 +71,7 @@ section { padding-top: clamp(110px, 17vh, 200px); }
 
 /* measured */
 .race { margin-top: 48px; display: grid; gap: 20px; max-width: 900px; }
-.race div { display: grid; grid-template-columns: 104px 1fr; gap: 18px; align-items: center; font-weight: 700; }
+.race div { display: grid; grid-template-columns: 112px 1fr; white-space: nowrap; gap: 18px; align-items: center; font-weight: 700; }
 .race i { display: flex; align-items: center; height: 52px; border-radius: 12px; background: var(--line); width: calc(var(--s) / 12 * 100%); min-width: 118px; padding: 0 18px; font-style: normal; font-variant-numeric: tabular-nums; transform-origin: left; }
 .race .us i { background: var(--amber); color: var(--paper); }
 .fine { margin-top: 30px; max-width: 44em; }
@@ -82,26 +89,27 @@ section { padding-top: clamp(110px, 17vh, 200px); }
 footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap; gap: 8px 34px; font-size: 15px; color: var(--dim); }
 
 /* the swimmer */
-.sea { position: fixed; inset: auto 0 0; height: 118px; pointer-events: none; z-index: 5; overflow: hidden; }
+.fur { fill: var(--paper); stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; } .dot { fill: var(--ink); } .mouth { fill: none; stroke: var(--ink); stroke-width: 5; stroke-linecap: round; }
+.sea { position: fixed; inset: auto 0 0; height: 140px; pointer-events: none; z-index: 5; overflow: hidden; }
 .sea svg.w { position: absolute; left: 0; bottom: 0; width: calc(100% + 240px); height: 62px; }
 .sea .back { fill: var(--sea); animation: drift 7s linear infinite; }
 .sea .front { fill: var(--deep); animation: drift 4.6s linear infinite reverse; height: 46px !important; }
 @keyframes drift { to { transform: translateX(-240px); } }
-.swim { position: absolute; left: 0; bottom: 17px; width: 128px; will-change: transform; }
+.swim { position: absolute; left: 0; bottom: 30px; width: 132px; will-change: transform; }
 .swim svg { display: block; width: 100%; animation: bob 3.2s ease-in-out infinite; transform-origin: 50% 90%; }
 @keyframes bob { 50% { transform: translateY(5px) rotate(1.6deg); } }
-.pct { position: absolute; left: 118px; bottom: 48px; font-weight: 800; font-size: 19px; font-variant-numeric: tabular-nums; background: var(--paper); border-radius: 99px; padding: 1px 12px 3px; white-space: nowrap; box-shadow: 0 2px 10px rgb(26 24 20 / .12); }
-.swim.end .pct { left: auto; right: 118px; }
+.pct { position: absolute; left: 128px; bottom: 44px; font-weight: 800; font-size: 19px; font-variant-numeric: tabular-nums; background: var(--paper); border-radius: 99px; padding: 1px 12px 3px; white-space: nowrap; box-shadow: 0 2px 10px rgb(26 24 20 / .12); }
+.swim.end .pct { left: auto; right: 130px; }
 
 @media (max-width: 800px) {
   body { font-size: 17px; }
   .lead, .how, .habits > div { grid-template-columns: minmax(0, 1fr); }
   .nots { columns: 1; }
-  .race div { grid-template-columns: 74px 1fr; gap: 12px; }
-  .hero h1 em { padding-left: 0; }
+  .race div { grid-template-columns: 92px 1fr; gap: 10px; font-size: 16px; }
+  .hero h1 em { padding-left: 0; } .mark { position: static; display: block; width: 210px; margin: 0 0 18px -14px; }
   .swim { width: 98px; } .pct { left: 92px; bottom: 38px; font-size: 16px; } .swim.end .pct { right: 92px; }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .sea *, .swim svg { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .sea *, .swim svg, .mark * { animation: none !important; } }
 </style>
 </head>
 <body>
@@ -109,36 +117,44 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
 <div class="in">
   <header>
     <img src="icon.png" alt="" width="36" height="36"> CapyLoad
-    <a href="#tai">Tải về</a>
+    <button type="button" id="lang" aria-label="Switch to English">EN</button>
+    <a href="#tai" data-en="Download">Tải về</a>
   </header>
 
   <main>
     <div class="hero">
-      <h1>Tải nhanh <em>mà vẫn bình thản</em></h1>
+      <svg class="mark" viewBox="0 0 200 130" aria-hidden="true">
+        <path pathLength="1" d="M40 98c-4-34 18-56 52-56 12 0 21 2 30 6 5-7 13-8 15-3 1 4-1 7-3 9 12 4 22 11 24 22 2 12-6 20-18 21h-14c-3 0-5 1-7 1"/>
+        <path pathLength="1" d="M127 64h.01M150 74c3-1 6 0 7 2M141 86c5 2 10 1 13-2"/>
+        <circle cx="104" cy="29" r="11"/><path pathLength="1" d="M104 18c1-5 5-7 9-7-1 5-4 7-9 7Z"/>
+        <path class="w" pathLength="1" d="M8 100c10-5 18-5 28 0s18 5 28 0 18-5 28 0 18 5 28 0 18-5 28 0 18 5 28 0 10-4 16-4"/>
+        <path class="w" pathLength="1" d="M34 114c9-4 16-4 25 0s16 4 25 0 16-4 25 0 16 4 25 0 16-4 25 0"/>
+      </svg>
+      <h1 data-en="Fast downloads, <em>utterly unbothered</em>">Tải nhanh <em>mà vẫn bình thản</em></h1>
       <div class="lead">
-        <p>CapyLoad là trình quản lý tải miễn phí cho Windows. Nó cắt file ra, bơi nhiều làn cùng lúc, rồi ghép lại nguyên vẹn. Còn bạn thì đi pha cà phê.</p>
-        <a class="get" href="#tai">Tải cho Windows <small>miễn phí, 58 MB</small></a>
+        <p data-en="CapyLoad is a free download manager for Windows. It cuts a file up, swims many lanes at once, and puts it back together whole. You go make coffee.">CapyLoad là trình quản lý tải miễn phí cho Windows. Nó cắt file ra, bơi nhiều làn cùng lúc, rồi ghép lại nguyên vẹn. Còn bạn thì đi pha cà phê.</p>
+        <a class="get" href="#tai" data-en="Get it for Windows <small>free, 58 MB</small>">Tải cho Windows <small>miễn phí, 58 MB</small></a>
       </div>
       <figure class="shot">
         <img src="app.png" alt="Cửa sổ CapyLoad với vài lượt tải đang chạy, vòng tiến độ quanh biểu tượng từng file và thanh dán link ở đáy." width="2120" height="1360">
-        <figcaption>Cả ứng dụng là đây. Không sidebar, không quảng cáo, không bảng giá.</figcaption>
+        <figcaption data-en="This is the whole app. No sidebar, no ads, no pricing table.">Cả ứng dụng là đây. Không sidebar, không quảng cáo, không bảng giá.</figcaption>
       </figure>
     </div>
 
     <section class="how" aria-labelledby="h-how">
       <div>
-        <h2 id="h-how">Một file, nhiều làn bơi</h2>
+        <h2 id="h-how" data-en="One file, many lanes">Một file, nhiều làn bơi</h2>
         <div class="text">
-          <p>Trình duyệt thường tải một file bằng một kết nối, từ đầu tới cuối. Máy chủ ở xa, hoặc chỉ cho mỗi kết nối chừng ấy tốc độ, thì bạn ngồi chờ.</p>
-          <p>CapyLoad mở nhiều kết nối, mỗi kết nối lo một khúc. Làn nào xong sớm sẽ cắt đôi khúc dài nhất đang dở và bơi giúp. Vì thế không có làn nào ngồi không lúc gần về đích.</p>
-          <p class="dim">Mỗi chấm là một phần của file. Bấm thử bên cạnh.</p>
+          <p data-en="A browser usually fetches a file over one connection, start to finish. If the server is far away, or only gives each connection so much, you wait.">Trình duyệt thường tải một file bằng một kết nối, từ đầu tới cuối. Máy chủ ở xa, hoặc chỉ cho mỗi kết nối chừng ấy tốc độ, thì bạn ngồi chờ.</p>
+          <p data-en="CapyLoad opens many, each with its own stretch. A lane that finishes early halves the longest stretch still open and swims half of it. Nobody sits idle near the end.">CapyLoad mở nhiều kết nối, mỗi kết nối lo một khúc. Làn nào xong sớm sẽ cắt đôi khúc dài nhất đang dở và bơi giúp. Vì thế không có làn nào ngồi không lúc gần về đích.</p>
+          <p class="dim" data-en="Each dot is a piece of the file. Try the buttons.">Mỗi chấm là một phần của file. Bấm thử bên cạnh.</p>
         </div>
       </div>
       <div class="sim">
         <div class="bar">
-          <button type="button" data-n="1" aria-pressed="false">1 kết nối</button>
-          <button type="button" data-n="8" aria-pressed="true">8 làn</button>
-          <button type="button" data-n="24" aria-pressed="false">24 làn</button>
+          <button type="button" data-n="1" aria-pressed="false" data-en="1 connection">1 kết nối</button>
+          <button type="button" data-n="8" aria-pressed="true" data-en="8 lanes">8 làn</button>
+          <button type="button" data-n="24" aria-pressed="false" data-en="24 lanes">24 làn</button>
           <span class="clock" aria-live="off">0,0 s</span>
         </div>
         <canvas role="img" aria-label="Mô phỏng: các phần của một file được tải xong dần theo từng làn."></canvas>
@@ -147,56 +163,56 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
     </section>
 
     <section aria-labelledby="h-habit">
-      <h2 id="h-habit">Tính nết của nó</h2>
+      <h2 id="h-habit" data-en="Its habits">Tính nết của nó</h2>
       <dl class="habits">
-        <div><dt>Rớt mạng, nó nhớ chỗ</dt><dd>Chỉ những byte đã nằm chắc trên ổ đĩa mới được tính là xong. Tắt máy ngang, mất điện, mở lại nó bơi tiếp từ đúng chỗ đó.</dd></div>
-        <div><dt>Máy chủ khó tính, nó nhường</dt><dd>Bị bảo chậm lại thì giữ nguyên những kết nối đang chạy được, bớt gõ cửa, và chờ lâu hơn trước khi thử thêm.</dd></div>
-        <div><dt>File bị đổi giữa chừng, nó không ghép bừa</dt><dd>Nửa bản cũ dán nửa bản mới là một file hỏng. Gặp chuyện đó nó dừng lại và hỏi bạn.</dd></div>
-        <div><dt>Link hết hạn, nó đợi link mới</dt><dd>Dán link mới vào, phần đã tải vẫn còn nguyên nếu máy chủ xác nhận cùng một file.</dd></div>
-        <div><dt>Đóng cửa sổ, nó thu mình xuống khay</dt><dd>Giao diện được gỡ hẳn khỏi bộ nhớ. Khi mới khởi động dưới khay, phần còn lại dùng chừng 5 MB RAM và gần như không chạm tới CPU.</dd></div>
+        <div><dt data-en="Connection drops, it remembers">Rớt mạng, nó nhớ chỗ</dt><dd data-en="Only bytes safely on disk count as done. Crash, power cut, whatever: open it again and it carries on from exactly there.">Chỉ những byte đã nằm chắc trên ổ đĩa mới được tính là xong. Tắt máy ngang, mất điện, mở lại nó bơi tiếp từ đúng chỗ đó.</dd></div>
+        <div><dt data-en="The server is grumpy, it yields">Máy chủ khó tính, nó nhường</dt><dd data-en="Told to slow down, it keeps the connections that work, knocks less often, and waits longer before trying for more.">Bị bảo chậm lại thì giữ nguyên những kết nối đang chạy được, bớt gõ cửa, và chờ lâu hơn trước khi thử thêm.</dd></div>
+        <div><dt data-en="The file changes midway, it refuses to guess">File bị đổi giữa chừng, nó không ghép bừa</dt><dd data-en="Half the old version glued to half the new one is a broken file. When that happens it stops and asks you.">Nửa bản cũ dán nửa bản mới là một file hỏng. Gặp chuyện đó nó dừng lại và hỏi bạn.</dd></div>
+        <div><dt data-en="The link expires, it waits for a new one">Link hết hạn, nó đợi link mới</dt><dd data-en="Paste a fresh link and keep what you already have, as long as the server confirms it is the same file.">Dán link mới vào, phần đã tải vẫn còn nguyên nếu máy chủ xác nhận cùng một file.</dd></div>
+        <div><dt data-en="Close the window, it curls up in the tray">Đóng cửa sổ, nó thu mình xuống khay</dt><dd data-en="The interface leaves memory entirely. Freshly started in the tray, the rest takes about 5 MB of RAM and next to no CPU.">Giao diện được gỡ hẳn khỏi bộ nhớ. Khi mới khởi động dưới khay, phần còn lại dùng chừng 5 MB RAM và gần như không chạm tới CPU.</dd></div>
       </dl>
     </section>
 
     <section aria-labelledby="h-num">
-      <h2 id="h-num">Đo chứ không đoán</h2>
+      <h2 id="h-num" data-en="Measured, not guessed">Đo chứ không đoán</h2>
       <div class="race" role="img" aria-label="Thời gian tải 512 MB: CapyLoad 3,4 giây, aria2 với 16 kết nối 11,7 giây.">
-        <div class="us"><span>CapyLoad</span><i style="--s:3.4">3,4 giây</i></div>
-        <div><span>aria2 -x16</span><i style="--s:11.7">11,7 giây</i></div>
+        <div class="us"><span>CapyLoad</span><i style="--s:3.4" data-en="3.4 seconds">3,4 giây</i></div>
+        <div><span>aria2 -x16</span><i style="--s:11.7" data-en="11.7 seconds">11,7 giây</i></div>
       </div>
-      <p class="fine dim">File 512 MB trên máy chủ giả lập: trễ 100 ms, mỗi kết nối tối đa 3 MB/s. aria2 dừng ở 16 kết nối, CapyLoad tự tăng tới 128.</p>
-      <p class="fine">Còn đây là lúc nó không hơn: gặp máy chủ chỉ cho một hai kết nối, nó chạy ngang curl. Không phần mềm nào nhanh hơn đường truyền của bạn, hay vượt được mức máy chủ cho phép.</p>
+      <p class="fine dim" data-en="A 512 MB file on a simulated server: 100 ms latency, 3 MB/s per connection. aria2 stops at 16 connections, CapyLoad grows to 128 by itself.">File 512 MB trên máy chủ giả lập: trễ 100 ms, mỗi kết nối tối đa 3 MB/s. aria2 dừng ở 16 kết nối, CapyLoad tự tăng tới 128.</p>
+      <p class="fine" data-en="And here is when it is no better: on a server that allows one or two connections it runs level with curl. No program outruns your line, or what the server permits.">Còn đây là lúc nó không hơn: gặp máy chủ chỉ cho một hai kết nối, nó chạy ngang curl. Không phần mềm nào nhanh hơn đường truyền của bạn, hay vượt được mức máy chủ cho phép.</p>
     </section>
 
     <section aria-labelledby="h-link">
-      <h2 id="h-link">Dán gì cũng được</h2>
-      <p class="links">https <span>/</span> ftp <span>/</span> sftp <span>/</span> webdav <span>/</span> magnet <span>/</span> .torrent <span>/</span> m3u8 <span>/</span> mpd <span>/</span> metalink <span>/</span> YouTube <span>/</span> Google Drive <span>/</span> Dropbox <span>và tiện ích bắt link cho Chrome, Edge.</span></p>
+      <h2 id="h-link" data-en="Paste anything">Dán gì cũng được</h2>
+      <p class="links">https <span>/</span> ftp <span>/</span> sftp <span>/</span> webdav <span>/</span> magnet <span>/</span> .torrent <span>/</span> m3u8 <span>/</span> mpd <span>/</span> metalink <span>/</span> YouTube <span>/</span> Google Drive <span>/</span> Dropbox <span data-en="and an extension that catches links in Chrome and Edge.">và tiện ích bắt link cho Chrome, Edge.</span></p>
     </section>
 
     <section aria-labelledby="h-not">
-      <h2 id="h-not">Những thứ nó không làm</h2>
+      <h2 id="h-not" data-en="What it does not do">Những thứ nó không làm</h2>
       <ul class="nots">
-        <li>Không quảng cáo, không bản trả phí</li>
-        <li>Không tài khoản, không theo dõi</li>
-        <li>Không bắt cài thêm thứ gì</li>
-        <li>Không tự bóp tốc độ</li>
-        <li>Không phá DRM</li>
-        <li>Không lách hạn mức gói trả phí của ai</li>
+        <li data-en="No ads, no paid version">Không quảng cáo, không bản trả phí</li>
+        <li data-en="No account, no tracking">Không tài khoản, không theo dõi</li>
+        <li data-en="Nothing else to install">Không bắt cài thêm thứ gì</li>
+        <li data-en="No throttling of its own">Không tự bóp tốc độ</li>
+        <li data-en="No breaking DRM">Không phá DRM</li>
+        <li data-en="No dodging anyone’s paid limits">Không lách hạn mức gói trả phí của ai</li>
       </ul>
-      <p class="fine dim">Nó chỉ tự liên lạc với GitHub để xem có bản mới hay không, và chỉ nhận bản có chữ ký đúng.</p>
+      <p class="fine dim" data-en="On its own it only contacts GitHub, to see if there is a new version, and only accepts one with the right signature.">Nó chỉ tự liên lạc với GitHub để xem có bản mới hay không, và chỉ nhận bản có chữ ký đúng.</p>
     </section>
 
     <section class="last" id="tai" aria-labelledby="h-get">
-      <h2 id="h-get">Mời nó xuống nước</h2>
+      <h2 id="h-get" data-en="Let it in the water">Mời nó xuống nước</h2>
       <ol class="steps">
-        <li>Tải bộ cài cho Windows 10 hoặc 11, 64-bit.</li>
-        <li>Windows có thể cảnh báo vì bộ cài chưa có chứng chỉ ký số. Bấm <b>Thông tin thêm</b>, rồi <b>Vẫn chạy</b>.</li>
-        <li>Dán một link vào thanh ở đáy cửa sổ. Hết.</li>
+        <li data-en="Get the installer for Windows 10 or 11, 64-bit.">Tải bộ cài cho Windows 10 hoặc 11, 64-bit.</li>
+        <li data-en="Windows may warn you, because the installer has no code-signing certificate yet. Choose <b>More info</b>, then <b>Run anyway</b>.">Windows có thể cảnh báo vì bộ cài chưa có chứng chỉ ký số. Bấm <b>Thông tin thêm</b>, rồi <b>Vẫn chạy</b>.</li>
+        <li data-en="Paste a link into the bar at the bottom. That is it.">Dán một link vào thanh ở đáy cửa sổ. Hết.</li>
       </ol>
-      <a class="get" href="https://github.com/CodeForFee/CapyLoad-releases/releases/latest">Tải CapyLoad <small>từ GitHub</small></a>
+      <a class="get" href="https://github.com/CodeForFee/CapyLoad-releases/releases/latest" data-en="Download CapyLoad <small>from GitHub</small>">Tải CapyLoad <small>từ GitHub</small></a>
     </section>
   </main>
 
-  <footer><span>CapyLoad</span><span>Dùng yt-dlp, FFmpeg và QuickJS, giữ nguyên giấy phép của họ.</span></footer>
+  <footer><span>CapyLoad</span><span data-en="Ships yt-dlp, FFmpeg and QuickJS under their own licences.">Dùng yt-dlp, FFmpeg và QuickJS, giữ nguyên giấy phép của họ.</span></footer>
 </div>
 
 <!-- Scrolling this page is a download: the capybara swims to the far side. -->
@@ -204,8 +220,8 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
   <svg class="w back" viewBox="0 0 1680 62" preserveAspectRatio="none"><path d="M0 22c40-18 80-18 120 0s80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0V62H0z"/></svg>
   <div class="swim">
     <svg viewBox="0 0 220 150">
-      <path fill="#fff3df" d="M14 150C8 92 46 56 104 55c17 0 31 2 44 8 4-13 14-19 23-17s12 12 8 22l-4 7c25 11 42 28 45 50 1 15-8 25-22 25z"/>
-      <circle cx="168" cy="96" r="7" fill="#4a2408"/><path d="M193 128c6 3 12 2 16-3" fill="none" stroke="#4a2408" stroke-width="5.5" stroke-linecap="round"/>
+      <path class="fur" d="M14 150C8 92 46 56 104 55c17 0 31 2 44 8 4-13 14-19 23-17s12 12 8 22l-4 7c25 11 42 28 45 50 1 15-8 25-22 25z"/>
+      <circle cx="168" cy="96" r="6" class="dot"/><path class="mouth" d="M193 127c6 3 12 2 16-3"/>
       <circle cx="104" cy="28" r="21" fill="#f2b04e"/><path d="M105 8c1-5 6-8 13-8 0 7-4 11-13 8z" fill="#6b3207"/>
     </svg>
     <span class="pct">0%</span>
@@ -215,6 +231,31 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
 
 <script>
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+// ---- two languages: Vietnamese is in the page, English sits next to it
+const TITLE = { vi: document.title, en: 'CapyLoad: fast downloads, utterly unbothered' };
+const ALT = { vi: document.querySelector('.shot img').alt, en: 'The CapyLoad window: a few downloads running, progress rings around each file icon, a bar for pasting links at the bottom.' };
+const texts = [...document.querySelectorAll('[data-en]')].map((el) => ({ el, vi: el.innerHTML, en: el.dataset.en }));
+const store = (v) => { try { return v ? localStorage.setItem('lang', v) : localStorage.getItem('lang'); } catch { return null; } };
+const asked0 = new URLSearchParams(location.search).get('lang');
+let lang = ['vi', 'en'].includes(asked0) ? asked0 : store() ?? (navigator.language.startsWith('vi') ? 'vi' : 'en');
+function speak(l) {
+  lang = l;
+  for (const x of texts) x.el.innerHTML = x[l];
+  document.documentElement.lang = l;
+  document.title = TITLE[l];
+  document.querySelector('.shot img').alt = ALT[l];
+  const b = document.getElementById('lang');
+  b.textContent = l === 'vi' ? 'EN' : 'VI';
+  b.setAttribute('aria-label', l === 'vi' ? 'Switch to English' : 'Chuyển sang tiếng Việt');
+}
+document.getElementById('lang').onclick = () => {
+  speak(lang === 'vi' ? 'en' : 'vi');
+  store(lang);
+  seen = -1; move(); draw();
+  if (say.textContent) say.textContent = SAY[lang][want];
+};
+speak(lang);
 
 // ---- the swimmer
 const swim = document.querySelector('.swim'), pct = document.querySelector('.pct');
@@ -226,7 +267,7 @@ function move() {
   swim.style.transform = `translateX(${x}px)`;
   swim.classList.toggle('end', x + swim.offsetWidth + 90 > innerWidth);
   const n = Math.round(p * 100);
-  if (n !== seen) pct.textContent = (seen = n) === 100 ? 'Xong!' : n + '%';
+  if (n !== seen) pct.textContent = (seen = n) === 100 ? (lang === 'vi' ? 'Xong!' : 'Done!') : n + '%';
 }
 let asked = false;
 addEventListener('scroll', () => { if (!asked) { asked = true; requestAnimationFrame(() => { asked = false; move(); }); } }, { passive: true });
@@ -238,16 +279,23 @@ const cv = document.querySelector('.sim canvas'), clock = document.querySelector
 const COLS = 32, ROWS = 17, N = COLS * ROWS, RATE = 17; // dots per second per lane
 let lanes = [], left = new Float32Array(N), t0 = 0, t = 0, steals = 0, want = 8, raf = 0, stopped = true;
 const SAY = {
-  1: 'Một kết nối đi từ đầu tới cuối. Nó không chậm, chỉ là nó một mình.',
-  8: 'Tám làn, mỗi làn một khúc. Để ý cuối chặng: làn rảnh nhảy sang giúp làn còn dở.',
-  24: 'Hai mươi bốn làn. Ngoài đời app tự dò: tăng làn chừng nào còn nhanh thêm, rồi dừng.',
+  vi: {
+    1: 'Một kết nối đi từ đầu tới cuối. Nó không chậm, chỉ là nó một mình.',
+    8: 'Tám làn, mỗi làn một khúc. Để ý cuối chặng: làn rảnh nhảy sang giúp làn còn dở.',
+    24: 'Hai mươi bốn làn. Ngoài đời app tự dò: tăng làn chừng nào còn nhanh thêm, rồi dừng.',
+  },
+  en: {
+    1: 'One connection, start to finish. It is not slow, it is just alone.',
+    8: 'Eight lanes, one stretch each. Watch the end: idle lanes jump over to help.',
+    24: 'Twenty-four lanes. In real life the app feels its way: more lanes while that still helps, then no more.',
+  },
 };
 function start(n) {
   want = n; steals = 0; t = 0; left.fill(1);
   lanes = [{ pos: 0, end: N, v: 1 }];
   while (lanes.length < n) split();
   steals = 0;
-  say.textContent = SAY[n];
+  say.textContent = SAY[lang][n];
   for (const b of document.querySelectorAll('.bar button')) b.setAttribute('aria-pressed', b.dataset.n == n);
   cancelAnimationFrame(raf); t0 = 0; stopped = false;
   if (calm.matches) { left.fill(0); t = N / RATE / n; stopped = true; draw(); } else raf = requestAnimationFrame(frame);
@@ -286,7 +334,7 @@ function draw() {
     if (f > .02) { g.fillStyle = amber; g.beginPath(); g.arc(x, y, R * Math.sqrt(f), 0, 7); g.fill(); }
     if (head.has(k)) { g.strokeStyle = ink; g.lineWidth = 1.8; g.beginPath(); g.arc(x, y, R + 2, 0, 7); g.stroke(); }
   }
-  clock.textContent = t.toFixed(1).replace('.', ',') + ' s';
+  clock.textContent = t.toFixed(1).replace('.', lang === 'vi' ? ',' : '.') + ' s';
 }
 for (const b of document.querySelectorAll('.bar button')) b.onclick = () => start(+b.dataset.n);
 addEventListener('resize', draw);
