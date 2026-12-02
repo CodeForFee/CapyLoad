@@ -34,15 +34,16 @@ header img { width: 36px; height: 36px; }
 header a { margin-left: 10px; font-weight: 500; font-size: 16px; }
 
 .hero { padding: clamp(40px, 9vh, 110px) 0 0; position: relative; }
-.mark { position: absolute; right: -10px; top: clamp(20px, 6vh, 80px); width: min(37vw, 440px); fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.mark { position: absolute; right: -10px; top: calc(clamp(40px, 9vh, 110px) + clamp(54px, 11.5vw, 168px) * 1.02); width: min(35vw, 420px); fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .mark path { stroke-dasharray: 1; animation: ink 1.5s ease-out both; }
 .mark .w { stroke: var(--amber); animation-delay: .5s; } .mark .w + .w { opacity: .5; }
 .mark circle { fill: var(--sun); stroke: none; animation: plop .6s 1.2s cubic-bezier(.3,1.6,.5,1) both; }
 @keyframes ink { from { stroke-dashoffset: 1; } } @keyframes plop { from { opacity: 0; transform: translateY(-34px); } }
-.hero h1 em { font-style: normal; display: block; padding-left: .62em; color: var(--amber); }
+.hero h1 { position: relative; z-index: 1; }
+.hero h1 em { font-style: normal; display: block; padding-left: .62em; max-width: 6.1em; color: var(--amber); }
 .lead { display: grid; grid-template-columns: 1fr auto; gap: 24px 60px; align-items: end; margin-top: clamp(30px, 5vh, 56px); }
 .lead p { max-width: 34em; font-size: clamp(18px, 1.7vw, 22px); line-height: 1.5; }
-.get { display: inline-flex; align-items: baseline; gap: 14px; background: var(--ink); color: var(--paper); text-decoration: none; padding: 17px 28px 19px; border-radius: 16px; font-weight: 700; font-size: 20px; transition: transform .2s, background .2s; }
+.get { white-space: nowrap; display: inline-flex; align-items: baseline; gap: 14px; background: var(--ink); color: var(--paper); text-decoration: none; padding: 17px 28px 19px; border-radius: 16px; font-weight: 700; font-size: 20px; transition: transform .2s, background .2s; }
 .get:hover { background: var(--amber); transform: translateY(-2px) rotate(-.6deg); }
 .get small { font-weight: 400; font-size: 15px; opacity: .72; }
 .shot { margin: clamp(46px, 8vh, 90px) 0 0; }
@@ -106,7 +107,7 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
   .lead, .how, .habits > div { grid-template-columns: minmax(0, 1fr); }
   .nots { columns: 1; }
   .race div { grid-template-columns: 92px 1fr; gap: 10px; font-size: 16px; }
-  .hero h1 em { padding-left: 0; } .mark { position: static; display: block; width: 210px; margin: 0 0 18px -14px; }
+  .hero h1 em { padding-left: 0; } .get { font-size: 17px; padding: 15px 20px 17px; gap: 10px; } .get small { font-size: 13px; } .hero h1 em { max-width: none; } .mark { position: static; display: block; width: 210px; margin: 0 0 18px -14px; }
   .swim { width: 98px; } .pct { left: 92px; bottom: 38px; font-size: 16px; } .swim.end .pct { right: 92px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .sea *, .swim svg, .mark * { animation: none !important; } }
@@ -130,7 +131,7 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
         <path class="w" pathLength="1" d="M8 100c10-5 18-5 28 0s18 5 28 0 18-5 28 0 18 5 28 0 18-5 28 0 18 5 28 0 10-4 16-4"/>
         <path class="w" pathLength="1" d="M34 114c9-4 16-4 25 0s16 4 25 0 16-4 25 0 16 4 25 0 16-4 25 0"/>
       </svg>
-      <h1 data-en="Fast downloads, <em>utterly unbothered</em>">Tải nhanh <em>mà vẫn bình thản</em></h1>
+      <h1 data-en="Fast downloads <em>without a ripple</em>">Tải nhanh <em>mà vẫn bình thản</em></h1>
       <div class="lead">
         <p data-en="CapyLoad is a free download manager for Windows. It cuts a file up, swims many lanes at once, and puts it back together whole. You go make coffee.">CapyLoad là trình quản lý tải miễn phí cho Windows. Nó cắt file ra, bơi nhiều làn cùng lúc, rồi ghép lại nguyên vẹn. Còn bạn thì đi pha cà phê.</p>
         <a class="get" href="#tai" data-en="Get it for Windows <small>free, 58 MB</small>">Tải cho Windows <small>miễn phí, 58 MB</small></a>
@@ -233,7 +234,7 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ---- two languages: Vietnamese is in the page, English sits next to it
-const TITLE = { vi: document.title, en: 'CapyLoad: fast downloads, utterly unbothered' };
+const TITLE = { vi: document.title, en: 'CapyLoad: fast downloads without a ripple' };
 const ALT = { vi: document.querySelector('.shot img').alt, en: 'The CapyLoad window: a few downloads running, progress rings around each file icon, a bar for pasting links at the bottom.' };
 const texts = [...document.querySelectorAll('[data-en]')].map((el) => ({ el, vi: el.innerHTML, en: el.dataset.en }));
 const store = (v) => { try { return v ? localStorage.setItem('lang', v) : localStorage.getItem('lang'); } catch { return null; } };
