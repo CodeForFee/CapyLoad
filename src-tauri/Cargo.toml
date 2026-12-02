@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [build-dependencies]
-tauri-build = "~2"
+tauri-build = { version = "~2", features = [] }
 
 [dependencies]
 capy-engine = { path = "../crates/engine" }

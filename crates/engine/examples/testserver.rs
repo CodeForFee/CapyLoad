@@ -30,6 +30,8 @@ pub struct State {
     pub sent: AtomicU64,
     /// Targets already served, for one-time links.
     pub served: Mutex<std::collections::HashSet<String>>,
+    /// Token bucket for `rps`.
+    pub bucket: Mutex<Option<(Instant, f64)>>,
     /// Fixed answers by path.
     pub files: Mutex<HashMap<String, Vec<u8>>>,
     /// Overrides for the next requests, changeable while a test runs.
@@ -107,6 +109,20 @@ Content-Length: {}
             s.write_all(r.as_bytes()).await?;
             continue;
         }
+        // `rps=2`: more than two requests a second (burst of four) get 429 without Retry-After.
+        if let Some(rps) = num("rps") {
+            let ok = {
+                let mut b = st.bucket.lock().unwrap();
+                let (at, left) = b.unwrap_or((Instant::now(), 4.0));
+                let left = (left + at.elapsed().as_secs_f64() * rps as f64).min(4.0);
+                *b = Some((Instant::now(), if left >= 1.0 { left - 1.0 } else { left }));
+                left >= 1.0
+            };
+            if !ok {
+                s.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n").await?;
+                continue;
+            }
+        }
         // `once=1`: the link works a single time.
         if o.contains_key("once") && !st.served.lock().unwrap().insert(target.clone()) {
             s.write_all(b"HTTP/1.1 403 Forbidden
@@ -154,8 +170,11 @@ Content-Length: 0
         }
         let mut sent = 0u64;
         let t0 = Instant::now();
-        let rate = num("rate");
-        let mut buf = vec![0; if rate.is_some() { 16 << 10 } else { 256 << 10 }];
+        // `slowfirst=1`: the first request for a target crawls, later ones are normal.
+        let crawl = o.contains_key("slowfirst") && st.served.lock().unwrap().insert(target.clone());
+        let rate = if crawl { Some(5_000) } else { num("rate") };
+        // Windows timers tick every 15.6 ms: small pieces would cap the rate far below what was asked for.
+        let mut buf = vec![0; rate.map_or(256 << 10, |r| (r / 20).clamp(1 << 10, 256 << 10) as usize)];
         while at < end {
             // `drop=N`: cut the connection after N bytes. `stall=N`: go silent instead.
             if num("drop").is_some_and(|n| sent >= n) {

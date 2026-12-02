@@ -54,6 +54,8 @@ struct Seg {
     pos: u64,
     end: u64,
     busy: bool,
+    /// How far the open response reaches; it may go on past `end` when the next segment is free.
+    granted: u64,
 }
 
 /// Dynamic segmentation: idle work first, otherwise steal half of the largest busy segment.
@@ -64,12 +66,15 @@ pub struct Plan {
 
 impl Plan {
     pub fn new(missing: &[(u64, u64)]) -> Self {
-        Plan { segs: missing.iter().map(|&(pos, end)| Seg { pos, end, busy: false }).collect() }
+        Plan { segs: missing.iter().map(|&(pos, end)| Seg { pos, end, busy: false, granted: 0 }).collect() }
     }
 
     pub fn claim(&mut self) -> Option<usize> {
         if let Some(i) = self.segs.iter().position(|s| !s.busy && s.pos < s.end) {
             self.segs[i].busy = true;
+            self.segs[i].granted = 0;
+            // One long request instead of several short ones.
+            self.absorb(i, u64::MAX);
             return Some(i);
         }
         let i = (0..self.segs.len()).max_by_key(|&i| self.segs[i].end - self.segs[i].pos)?;
@@ -80,8 +85,25 @@ impl Plan {
         }
         let (mid, end) = (s.pos + left / 2, s.end);
         s.end = mid;
-        self.segs.push(Seg { pos: mid, end, busy: true });
+        self.segs.push(Seg { pos: mid, end, busy: true, granted: 0 });
         Some(self.segs.len() - 1)
+    }
+
+    /// Append free segments that start exactly where `id` ends, up to `limit`.
+    fn absorb(&mut self, id: usize, limit: u64) {
+        loop {
+            let end = self.segs[id].end;
+            let next = self.segs.iter().position(|s| !s.busy && s.pos == end && s.pos < s.end);
+            let Some(j) = next.filter(|_| end < limit) else { return };
+            let to = self.segs[j].end.min(limit);
+            self.segs[j].pos = to;
+            self.segs[id].end = to;
+        }
+    }
+
+    /// A response for this segment is open and reaches up to `end`.
+    pub fn grant(&mut self, id: usize, end: u64) {
+        self.segs[id].granted = end;
     }
 
     pub fn release(&mut self, id: usize) {
@@ -95,11 +117,21 @@ impl Plan {
 
     /// Accept up to `n` received bytes; returns `(file offset, accepted)`.
     pub fn take(&mut self, id: usize, n: u64) -> (u64, u64) {
+        let s = &self.segs[id];
+        if n >= s.end - s.pos && s.granted > s.end {
+            // Nobody else is on the next piece (a split that could not connect, say): keep streaming.
+            let limit = s.granted;
+            self.absorb(id, limit);
+        }
         let s = &mut self.segs[id];
-        let n = n.min(s.end - s.pos);
+        let m = n.min(s.end - s.pos);
+        if m < n {
+            // Dropped bytes put the stream ahead of `pos`: this response must never continue.
+            s.granted = s.end;
+        }
         let off = s.pos;
-        s.pos += n;
-        (off, n)
+        s.pos += m;
+        (off, m)
     }
 
     pub fn finished(&self) -> bool {
@@ -127,6 +159,74 @@ mod tests {
         assert_eq!(iv.missing(70), vec![(5, 10), (60, 70)]);
         assert!(iv.is_valid(60) && !iv.is_valid(59));
         assert!(!Intervals(vec![(5, 9), (3, 4)]).is_valid(10));
+    }
+
+    #[test]
+    fn failed_split_costs_nothing() {
+        let len = 8 * MIN_SPLIT;
+        let mut p = Plan::new(&[(0, len)]);
+        let a = p.claim().unwrap();
+        p.grant(a, len);
+        let b = p.claim().unwrap();
+        assert_eq!(p.range(a), (0, len / 2));
+        // The second connection never opened; the first one streams straight through.
+        p.release(b);
+        assert_eq!(p.take(a, len / 2 + 5), (0, len / 2 + 5));
+        assert_eq!(p.take(a, len), (len / 2 + 5, len / 2 - 5));
+        assert!(p.finished());
+        // Free neighbours are asked for in one request.
+        let mut p = Plan::new(&[(0, 10), (10, 20), (30, 40)]);
+        let a = p.claim().unwrap();
+        assert_eq!(p.range(a), (0, 20));
+        // Never past what the response covers.
+        p.grant(a, 20);
+        p.take(a, 20);
+        assert_eq!(p.range(a), (20, 20));
+    }
+
+    /// Each response is a stream with its own position; every accepted byte must land at that position.
+    #[test]
+    fn streams_never_lose_their_place() {
+        let len = 32 << 20;
+        let mut plan = Plan::new(&[(0, len)]);
+        let mut done = Intervals::default();
+        let mut live: Vec<(usize, u64, u64)> = Vec::new(); // segment, stream position, stream end
+        let (mut accepted, mut rng) = (0u64, 7u64);
+        while !plan.finished() {
+            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let r = rng >> 33;
+            if (live.is_empty() || (r % 4 == 0 && live.len() < 20))
+                && let Some(id) = plan.claim()
+            {
+                if r % 3 == 0 {
+                    plan.release(id); // refused
+                } else {
+                    let (pos, end) = plan.range(id);
+                    plan.grant(id, end);
+                    live.push((id, pos, end));
+                }
+            }
+            if live.is_empty() {
+                continue;
+            }
+            let k = r as usize % live.len();
+            let (id, at, end) = live[k];
+            let n = (r % 90_000).min(end - at);
+            let (off, m) = plan.take(id, n);
+            if m > 0 {
+                assert_eq!(off, at, "bytes written to the wrong place");
+            }
+            done.insert(off, off + m);
+            accepted += m;
+            live[k].1 += n;
+            let (pos, stop) = plan.range(id);
+            if pos >= stop || live[k].1 == end || r % 29 == 0 {
+                plan.release(id);
+                live.swap_remove(k);
+            }
+        }
+        assert_eq!(done.0, vec![(0, len)]);
+        assert_eq!(accepted, len);
     }
 
     #[test]

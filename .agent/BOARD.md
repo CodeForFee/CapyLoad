@@ -39,7 +39,9 @@ One owner per file. If your scope overlaps an open row, do not edit — see AGEN
 ## Decisions
 
 <!-- One line each: date, what was decided, why, who. These bind the next agent. -->
+- 2026-12-02: Tauri pinned to 2.x (3 is alpha); ffmpeg from gyan.dev; DASH via yt-dlp, HLS via own engine. claude-opus-5-5
 
 ## Last 3 handoffs
 
 <!-- newest first, trimmed to three -->
+- 2026-12-02 claude-opus-5-5 (4029c81d): partial. User asked to pause; wait for their go-ahead. See .agent/log/2026-12-02T1543Z-claude-opus-5-5-4029c81d.md

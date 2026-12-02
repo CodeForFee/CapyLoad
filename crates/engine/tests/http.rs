@@ -80,6 +80,17 @@ async fn rate_limited_server_still_completes_with_fewer_connections() {
     assert!(st.requests.load(SeqCst) < 120, "hammered the server: {}", st.requests.load(SeqCst));
 }
 
+/// A request-rate limit without Retry-After (seen on a real mirror): never slower than one plain stream.
+#[tokio::test(flavor = "multi_thread")]
+async fn request_rate_limit_is_not_slower_than_one_stream() {
+    let d = Dir::new("rps");
+    let (port, st) = server::start(0, opts(&[("size", "20971520"), ("rps", "1"), ("rate", "2000000")])).await;
+    let t = std::time::Instant::now();
+    check(&run(&format!("http://127.0.0.1:{port}/f.bin"), &d).await.unwrap(), 20 * MB);
+    assert!(t.elapsed() < Duration::from_secs(11), "{:?}", t.elapsed());
+    assert!(st.requests.load(SeqCst) < 60, "hammered the server: {}", st.requests.load(SeqCst));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn grows_connections_when_each_one_is_capped() {
     let d = Dir::new("grow");
@@ -91,7 +102,7 @@ async fn grows_connections_when_each_one_is_capped() {
 #[tokio::test(flavor = "multi_thread")]
 async fn pause_and_resume_does_not_refetch() {
     let d = Dir::new("resume");
-    let (port, st) = server::start(0, opts(&[("size", "33554432"), ("rate", "1000000")])).await;
+    let (port, st) = server::start(0, opts(&[("size", "33554432"), ("rate", "150000")])).await;
     let url = format!("http://127.0.0.1:{port}/f.bin");
     let (stats, cancel) = (Arc::new(Stats::default()), CancellationToken::new());
     let c2 = cancel.clone();
@@ -115,7 +126,7 @@ async fn pause_and_resume_does_not_refetch() {
 #[tokio::test(flavor = "multi_thread")]
 async fn changed_file_is_never_spliced() {
     let d = Dir::new("changed");
-    let (port, st) = server::start(0, opts(&[("size", "16777216"), ("rate", "150000")])).await;
+    let (port, st) = server::start(0, opts(&[("size", "16777216"), ("rate", "20000")])).await;
     let mut req = http::Request::new(format!("http://127.0.0.1:{port}/f.bin"), &d.0);
     let cancel = CancellationToken::new();
     let c2 = cancel.clone();
@@ -129,11 +140,13 @@ async fn changed_file_is_never_spliced() {
     let r = http::download(&req, &Arc::default(), &CancellationToken::new()).await;
     assert!(matches!(r, Err(Error::RemoteChanged)), "{r:?}");
     // In the middle of a run.
-    req.restart = true;
+    // Short-lived connections, so the engine keeps asking and must notice.
+    (req.restart, req.max_conns) = (true, 4);
+    st.opts.lock().unwrap().extend(opts(&[("rate", "300000"), ("drop", "100000")]));
     let st2 = st.clone();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(1500)).await;
-        st2.opts.lock().unwrap().extend(opts(&[("etag", "v3"), ("drop", "1")]));
+        st2.opts.lock().unwrap().extend(opts(&[("etag", "v3")]));
     });
     let r = http::download(&req, &Arc::default(), &CancellationToken::new()).await;
     assert!(matches!(r, Err(Error::RemoteChanged)), "{r:?}");
@@ -208,7 +221,7 @@ async fn mirrors_redirects_names_and_errors() {
 fn survives_hard_kill() {
     let d = Dir::new("kill");
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let (port, st) = rt.block_on(server::start(0, opts(&[("size", "100663296"), ("rate", "200000")])));
+    let (port, st) = rt.block_on(server::start(0, opts(&[("size", "100663296"), ("rate", "80000")])));
     let url = format!("http://127.0.0.1:{port}/f.bin");
     let exe = env!("CARGO_BIN_EXE_capy");
     let mut child = std::process::Command::new(exe).args([&url, "-o"]).arg(&d.0).spawn().unwrap();

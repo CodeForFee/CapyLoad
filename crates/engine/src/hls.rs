@@ -4,7 +4,7 @@ use crate::tools::Tools;
 use crate::{CancellationToken, Error, Stats, filename, platform};
 use aes::cipher::block_padding::Pkcs7;
 use aes::cipher::{BlockModeDecrypt, KeyIvInit};
-use futures_util::{StreamExt, stream};
+use futures_util::stream::{self, FuturesUnordered, StreamExt};
 use m3u8_rs::{AlternativeMediaType, KeyMethod, MediaPlaylist, Playlist};
 use reqwest::{Client, header};
 use serde::{Deserialize, Serialize};
@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::Ordering::Relaxed;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use tokio::time::{sleep, timeout};
 use url::Url;
@@ -41,6 +41,8 @@ struct Net {
     keys: Mutex<HashMap<Url, [u8; 16]>>,
     limiter: Arc<crate::Limiter>,
     st: Arc<Stats>,
+    /// Running average time per finished segment, ms.
+    typical: AtomicU64,
 }
 
 fn other(e: impl std::fmt::Display) -> Error {
@@ -98,9 +100,9 @@ impl Net {
 
     async fn part(&self, p: &Part) -> Result<Vec<u8>, Error> {
         self.st.conns.fetch_add(1, Relaxed);
-        let r = self.fetch(&p.url, p.range, MAX_SEGMENT, true).await;
+        let r = self.hedged(p).await;
         self.st.conns.fetch_sub(1, Relaxed);
-        let mut data = r?.1;
+        let mut data = r?;
         let Some((key_url, iv)) = &p.key else { return Ok(data) };
         let key = {
             let mut keys = self.keys.lock().await;
@@ -119,6 +121,40 @@ impl Net {
             .len();
         data.truncate(n);
         Ok(data)
+    }
+
+    /// Segments are written in order, so one crawling connection would hold up all the others. When
+    /// one takes far longer than its peers, ask again on another connection and keep the first answer.
+    /// Relative on purpose: on a slow line every segment is slow and nothing is fetched twice.
+    async fn hedged(&self, p: &Part) -> Result<Vec<u8>, Error> {
+        let t = Instant::now();
+        let mut tries = FuturesUnordered::new();
+        tries.push(self.fetch(&p.url, p.range, MAX_SEGMENT, true));
+        let mut asked = 1;
+        loop {
+            tokio::select! {
+                Some(r) = tries.next() => match r {
+                    Ok((_, data)) => {
+                        let ms = t.elapsed().as_millis() as u64;
+                        let old = self.typical.load(Relaxed);
+                        // A hedged time is an outlier, not what to expect.
+                        if asked == 1 {
+                            self.typical.store(if old == 0 { ms.max(1) } else { (old * 7 + ms) / 8 }, Relaxed);
+                        }
+                        return Ok(data);
+                    }
+                    Err(e) if tries.is_empty() => return Err(e),
+                    Err(_) => {}
+                },
+                _ = sleep(Duration::from_millis(500)), if asked < 3 => {
+                    let usual = self.typical.load(Relaxed);
+                    if usual > 0 && t.elapsed() > Duration::from_millis((usual * 4).max(3000) * asked) {
+                        asked += 1;
+                        tries.push(self.fetch(&p.url, p.range, MAX_SEGMENT, true));
+                    }
+                }
+            }
+        }
     }
 
     async fn media(&self, url: &Url) -> Result<(Url, MediaPlaylist), Error> {
@@ -278,7 +314,7 @@ pub async fn download(
     cancel: &CancellationToken,
 ) -> Result<PathBuf, Error> {
     let client = clients(req)?.remove(0);
-    let net = Net { client, keys: Mutex::default(), limiter: req.limiter.clone(), st: st.clone() };
+    let net = Net { client, keys: Mutex::default(), limiter: req.limiter.clone(), st: st.clone(), typical: AtomicU64::new(0) };
     let start = Url::parse(&req.urls[0]).map_err(other)?;
     let (base, text) = net.fetch(&start, None, MAX_PLAYLIST as u64, false).await?;
     let (mut video, mut audio) = (base.clone(), None);

@@ -601,6 +601,10 @@ struct Ctx {
     slow_budget: AtomicU32,
     fails: AtomicU32,
     throttled: Mutex<Option<Instant>>,
+    /// No new connections before this moment.
+    not_before: Mutex<Instant>,
+    /// Connections that really deliver data.
+    streaming: AtomicUsize,
     waited: AtomicU64,
     fatal: Mutex<Option<Error>>,
     stop: AtomicBool,
@@ -643,6 +647,8 @@ async fn ranged(
         slow_budget: AtomicU32::new(64),
         fails: AtomicU32::new(0),
         throttled: Mutex::new(None),
+        not_before: Mutex::new(Instant::now()),
+        streaming: AtomicUsize::new(0),
         waited: AtomicU64::new(0),
         fatal: Mutex::new(None),
         stop: AtomicBool::new(false),
@@ -662,14 +668,17 @@ async fn ranged(
     let mut saving: Option<tokio::task::JoinHandle<_>> = None;
     loop {
         if !cancel.is_cancelled() && !ctx.stop.load(Relaxed) {
-            while ctx.conns.load(Relaxed) < ctx.target.load(Relaxed) {
+            let open = Instant::now() >= *ctx.not_before.lock().unwrap();
+            while open && ctx.conns.load(Relaxed) < ctx.target.load(Relaxed) {
                 let Some(seg) = ctx.plan.lock().unwrap().claim() else { break };
                 ctx.conns.fetch_add(1, Relaxed);
                 workers.spawn(worker(ctx.clone(), spawned, seg, None));
                 spawned += 1;
             }
         }
-        if workers.is_empty() {
+        // No workers is also what a pause between attempts looks like.
+        let over = cancel.is_cancelled() || ctx.stop.load(Relaxed) || ctx.plan.lock().unwrap().finished();
+        if workers.is_empty() && over {
             break;
         }
         tokio::select! {
@@ -759,6 +768,28 @@ impl Ctx {
         Ok(Body::Http(r))
     }
 
+    /// The server refused a connection: wait before the next one, give up only if none works at all.
+    fn back_off(&self, e: Error) {
+        let now = Instant::now();
+        let mut gate = self.not_before.lock().unwrap();
+        // One burst of refusals counts once.
+        let mut n = self.fails.load(Relaxed);
+        if now >= *gate && self.streaming.load(Relaxed) == 0 {
+            n = self.fails.fetch_add(1, Relaxed) + 1;
+        }
+        let wait = match &e {
+            Error::Throttled { retry_after: Some(d), .. } => *d,
+            Error::Throttled { .. } => Duration::from_secs(1 << n.min(3)),
+            _ => Duration::from_secs(1),
+        };
+        *gate = (*gate).max(now + wait);
+        *self.throttled.lock().unwrap() = Some(*gate);
+        drop(gate);
+        if n >= MAX_FAILS {
+            self.fail(e);
+        }
+    }
+
     fn halted(&self) -> bool {
         self.stop.load(Relaxed) || self.cancel.is_cancelled()
     }
@@ -772,19 +803,25 @@ struct Tuner {
     base: f64,
     prev: usize,
     hold: Instant,
+    /// Looks without a gain in a row; new connections need a few round trips to show up.
+    flat: u32,
+    settled: bool,
+    /// The server objected before: from now on grow one at a time, after longer and longer pauses.
+    pause: u64,
 }
 
 impl Default for Tuner {
     fn default() -> Self {
         let now = Instant::now();
-        Tuner { at: now, bytes: 0, waited: 0, base: 0.0, prev: 0, hold: now }
+        Tuner { at: now, bytes: 0, waited: 0, base: 0.0, prev: 0, hold: now, flat: 0, settled: false, pause: 0 }
     }
 }
 
 impl Tuner {
     fn tick(&mut self, ctx: &Ctx, max: usize) {
         let dt = self.at.elapsed().as_secs_f64();
-        if dt < 1.0 {
+        // Ramp up quickly, then look rarely.
+        if dt < if self.settled { 1.0 } else { 0.4 } {
             return;
         }
         let bytes = ctx.st.received.load(Relaxed);
@@ -799,19 +836,33 @@ impl Tuner {
         let throttled = ctx.throttled.lock().unwrap().take();
         let mut limit = *ctx.st.bottleneck.lock().unwrap();
         if let Some(until) = throttled {
-            target = (conns / 2).max(1);
-            self.hold = until.max(Instant::now() + Duration::from_secs(10));
+            // What already works, works: keep those connections instead of closing them too.
+            target = ctx.streaming.load(Relaxed).max(1);
+            self.pause = (self.pause * 2).clamp(5, 60);
+            self.hold = until.max(Instant::now() + Duration::from_secs(self.pause));
+            // Replacing a slow connection would need a request the server may refuse.
+            ctx.slow_budget.store(0, Relaxed);
             (self.base, self.prev) = (rate, target);
+            (self.flat, self.settled) = (0, true);
             limit = Bottleneck::Server;
         } else if blocked > 0.3 {
             limit = Bottleneck::Disk; // more connections would only queue up behind it
         } else if Instant::now() >= self.hold && conns >= target {
             if rate > self.base * 1.05 {
                 (self.base, self.prev) = (rate, target);
-                target = (if target < 32 { target * 2 } else { target * 3 / 2 }).min(max);
+                (self.flat, self.settled) = (0, false);
+                target = match target {
+                    t if self.pause > 0 => t + 1,
+                    t if t < 64 => t * 2,
+                    t => t * 3 / 2,
+                }
+                .min(max);
                 // Still scaling at the cap: the server limits each connection.
                 limit = if target == max { Bottleneck::Server } else { Bottleneck::Unknown };
+            } else if !self.settled && self.flat < 2 {
+                self.flat += 1;
             } else {
+                (self.flat, self.settled) = (0, true);
                 // The last step bought nothing: undo it, look again later in case the network changed.
                 target = self.prev.max(1);
                 self.base = rate * 0.9;
@@ -822,6 +873,13 @@ impl Tuner {
         ctx.target.store(target, Relaxed);
         ctx.st.target.store(target as u32, Relaxed);
         *ctx.st.bottleneck.lock().unwrap() = limit;
+    }
+}
+
+struct Live<'a>(&'a AtomicUsize);
+impl Drop for Live<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Relaxed);
     }
 }
 
@@ -842,37 +900,24 @@ async fn worker(ctx: Arc<Ctx>, id: usize, mut seg: usize, mut resp: Option<Respo
                 break;
             }
             Err(e) => {
+                let refused = match &e {
+                    Error::Throttled { .. } | Error::BadRange | Error::Remote(_) => true,
+                    Error::Net(n) => n.is_connect(),
+                    _ => false,
+                };
+                if refused {
+                    // Too many of us. Leave; the controller opens a replacement when it makes sense.
+                    ctx.back_off(e);
+                    break;
+                }
                 attempt += 1;
                 let fails = ctx.fails.fetch_add(1, Relaxed) + 1;
-                let gone = matches!(e, Error::Status(400..500));
-                let wait = match &e {
-                    Error::Throttled { retry_after, .. } => {
-                        let d = retry_after.unwrap_or(Duration::from_secs(3));
-                        *ctx.throttled.lock().unwrap() = Some(Instant::now() + d);
-                        d
-                    }
-                    Error::Remote(_) => {
-                        *ctx.throttled.lock().unwrap() = Some(Instant::now());
-                        Duration::from_secs(1)
-                    }
-                    // The server stopped honouring ranges or refused a socket: too many of us.
-                    Error::BadRange => {
-                        *ctx.throttled.lock().unwrap() = Some(Instant::now());
-                        Duration::from_secs(1)
-                    }
-                    Error::Net(n) if n.is_connect() => {
-                        *ctx.throttled.lock().unwrap() = Some(Instant::now());
-                        Duration::from_secs(1)
-                    }
-                    _ => Duration::from_millis(200 << fails.min(6)),
-                };
-                // Throttled workers all fail at once; only count them out when nobody gets through.
-                let peers = ctx.conns.load(Relaxed) as u32;
-                if fails >= if gone { 6 } else { MAX_FAILS } + peers {
+                let max = if matches!(e, Error::Status(400..500)) { 6 } else { MAX_FAILS };
+                if fails >= max + ctx.conns.load(Relaxed) as u32 {
                     ctx.fail(e);
                     break;
                 }
-                wait
+                Duration::from_millis(200 << fails.min(6))
             }
         };
         if ctx.halted() || ctx.conns.load(Relaxed) > ctx.target.load(Relaxed) {
@@ -897,6 +942,7 @@ async fn fetch(ctx: &Ctx, n: usize, seg: usize, resp: Option<Response>) -> Resul
     if pos >= end {
         return Ok(());
     }
+    let fresh = resp.is_none();
     let mut r = match resp {
         Some(r) => Body::Http(r),
         None => tokio::select! {
@@ -904,6 +950,10 @@ async fn fetch(ctx: &Ctx, n: usize, seg: usize, resp: Option<Response>) -> Resul
             r = ctx.open(n, pos, end) => r?,
         },
     };
+    let bounded = fresh && matches!(ctx.source, Source::Http { .. });
+    ctx.plan.lock().unwrap().grant(seg, if bounded { end } else { ctx.total });
+    ctx.streaming.fetch_add(1, Relaxed);
+    let _live = Live(&ctx.streaming);
     let mut sink = Sink { disk: &ctx.disk, buf: None, waited: &ctx.waited };
     let (mut t0, mut got) = (Instant::now(), 0u64);
     loop {

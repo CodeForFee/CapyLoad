@@ -127,6 +127,25 @@ async fn hls_master_aes_and_resume() {
     assert_eq!(left.len(), 3, "{left:?}");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn hls_crawling_segment_does_not_hold_up_the_rest() {
+    let e = Env::new("hedge");
+    let (port, st) = server::start(0, HashMap::new()).await;
+    let mut list = String::from("#EXTM3U\n#EXT-X-TARGETDURATION:4\n");
+    for i in 0..40 {
+        let slow = if i % 10 == 5 { "&slowfirst=1" } else { "" };
+        list += &format!("#EXTINF:4,\n/s?size=300000&i={i}{slow}\n");
+    }
+    st.files.lock().unwrap().insert("/v.m3u8".into(), (list + "#EXT-X-ENDLIST\n").into_bytes());
+    let t = std::time::Instant::now();
+    // At 5 kB/s one crawling segment alone would need a minute.
+    let i = e.get(format!("http://127.0.0.1:{port}/v.m3u8")).await;
+    assert_eq!(i.status, Status::Done, "{i:?}");
+    same(&i.path().unwrap(), &data(300_000).repeat(40));
+    assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
+    assert!(st.requests.load(SeqCst) < 60, "fetched too much twice: {}", st.requests.load(SeqCst));
+}
+
 /// Just enough FTP: USER PASS TYPE SIZE MDTM EPSV PASV REST RETR.
 async fn ftp_server(body: Vec<u8>, peak: Arc<AtomicUsize>) -> u16 {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -420,5 +439,43 @@ async fn missing_tools_are_named() {
     if t.ffmpeg().is_err() {
         let i = e.get(format!("http://127.0.0.1:{port}/v.m3u8")).await;
         assert_eq!(i.need.as_deref(), Some("ffmpeg"), "{i:?}");
+    }
+}
+
+/// Real network, real tools. `CAPY_LIVE=dir cargo test --test protocols live -- --ignored --nocapture`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "downloads helpers and public test streams"]
+async fn live() {
+    let dir = PathBuf::from(std::env::var_os("CAPY_LIVE").expect("CAPY_LIVE"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let m = Manager::open(&dir.join("capy.db"), |_| {}).unwrap();
+    let mut s = m.settings();
+    (s.dir, s.categorize) = (dir.join("dl"), false);
+    m.set_settings(s).unwrap();
+    for t in m.tools.status() {
+        if !m.tools.dir.join(format!("{}.exe", t.name)).exists() && t.name != "quickjs" {
+            let r = m.tools.install(t.name, &Arc::default()).await;
+            println!("install {}: {r:?}", t.name);
+            r.unwrap();
+        }
+    }
+    let env = Env { dir: std::env::temp_dir().join("capy-live-unused"), m };
+    for (url, format) in [
+        ("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "360"),
+        ("https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8", "360"),
+        ("https://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd", "240"),
+        ("https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_Trailer_400p.ogv", "360"),
+    ] {
+        let kind = (!url.ends_with("m3u8")).then_some(capy_engine::link::Kind::Site);
+        let id = env.m.add(Add { url: url.into(), format: format.into(), kind, ..Add::default() }).unwrap();
+        let t = std::time::Instant::now();
+        let i = loop {
+            let i = env.m.item(id).unwrap();
+            if matches!(i.status, Status::Done | Status::Error) || t.elapsed() > Duration::from_secs(240) {
+                break i;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        };
+        println!("{:?} {:?} {} MB in {:.1}s {:?}", i.status, i.name, i.done >> 20, t.elapsed().as_secs_f64(), i.error);
     }
 }
