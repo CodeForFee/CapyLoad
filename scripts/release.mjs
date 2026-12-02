@@ -16,8 +16,30 @@ if (!existsSync(key)) throw new Error(`signing key not found: ${key}`);
 const flags = [[homedir(), '~'], [root, '.']].map(([a, b]) => `--remap-path-prefix=${a}=${b}`).join('\x1f');
 const env = { ...process.env, TAURI_SIGNING_PRIVATE_KEY: readFileSync(key, 'utf8'), TAURI_SIGNING_PRIVATE_KEY_PASSWORD: '', CARGO_ENCODED_RUSTFLAGS: flags };
 delete env.TAURI_CONFIG;
-const r = spawnSync('pnpm tauri build', { cwd: root, env, stdio: 'inherit', shell: true });
-if (r.status !== 0) process.exit(r.status ?? 1);
+const run = (cmd) => {
+  const r = spawnSync(cmd, { cwd: root, env, stdio: 'inherit', shell: true });
+  if (r.status !== 0) process.exit(r.status ?? 1);
+};
+if (!process.argv.includes('--bundle-only')) run('pnpm tauri build --no-bundle');
+
+// C libraries keep full source paths in their assert messages, out of reach of the flag above.
+// Same length, text only, so nothing in the program moves.
+const exe = join(root, 'target', 'release', 'capyload.exe');
+const bytes = readFileSync(exe);
+const home = homedir() + '\\';
+const nobody = homedir().replace(/[^\\]+$/, (n) => 'x'.repeat(n.length)) + '\\';
+let hits = 0;
+// assert() stores its file names as UTF-16.
+for (const enc of ['utf8', 'utf16le']) {
+  const [user, blank] = [Buffer.from(home, enc), Buffer.from(nobody, enc)];
+  for (let i = bytes.indexOf(user); i >= 0; i = bytes.indexOf(user, i)) {
+    blank.copy(bytes, i);
+    hits++;
+  }
+}
+writeFileSync(exe, bytes);
+console.log(`removed ${hits} home folder paths`);
+run('pnpm tauri bundle');
 
 const name = `CapyLoad_${version}_x64-setup.exe`;
 const dir = join(root, 'target', 'release', 'bundle', 'nsis');

@@ -23,7 +23,7 @@ Route by capability first, then cheapest. Delete rows for models this project do
 
 | model | scope (file globs) | task | since (UTC) | status |
 |---|---|---|---|---|
-| claude-opus-5-5 (4029c81d) | Cargo.toml .gitignore crates/** src-tauri/** ui/** extension/** | Remaining v1 items: proxy/NIC/DoH tests, autotuning check, live YouTube and magnet, ARM64 | 2026-12-02T17:36Z | wip |
+| — | nothing claimed | — | — | the whole repo is free |
 
 One owner per file. If your scope overlaps an open row, do not edit — see AGENTS.md.
 
@@ -44,4 +44,4 @@ One owner per file. If your scope overlaps an open row, do not edit — see AGEN
 ## Last 3 handoffs
 
 <!-- newest first, trimmed to three -->
-- 2026-12-03 claude-opus-5-5 (4029c81d): partial. v1 verified and hardened; open items in .agent/log/2026-12-02T1735Z-claude-opus-5-5-4029c81d.md
+- 2026-12-03 claude-opus-5-5 (4029c81d): done. 0.2.0 released. See .agent/log/2026-12-02T1842Z-claude-opus-5-5-4029c81d.md
