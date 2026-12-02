@@ -40,6 +40,8 @@
     <strong class="clip">{nameOf(item)}</strong>
     <span class="acts">
       {#if item.status === 'done'}<button onclick={() => run('open_item', { id: item.id, reveal: false })}>{t('open')}</button>{/if}
+      {#if item.need}<button class="primary" onclick={() => (app.dialog = { kind: 'tools' })}>{t('install')}</button>{/if}
+      {#if item.kind === 'http' && item.status !== 'done' && /\.zip$/i.test(nameOf(item))}<button onclick={() => (app.dialog = { kind: 'zip', item })}>{t('zip')}</button>{/if}
       {#if item.status === 'error' || item.status === 'paused'}
         <button class:primary={item.changed} onclick={() => run('resume', { ids: [item.id], restart: true })}>{t('restart')}</button>
         <button onclick={() => (app.dialog = { kind: 'link', item })}>{t('newLink')}</button>

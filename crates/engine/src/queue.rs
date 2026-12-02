@@ -84,6 +84,38 @@ pub struct Settings {
     pub lang: String,
     pub theme: String,
     pub notify: bool,
+    pub doh: bool,
+    /// Local addresses to spread connections over, comma separated.
+    pub local_addrs: String,
+    pub autostart: bool,
+    pub clipboard: bool,
+    /// Only download between these local times ("HH:MM").
+    pub schedule: bool,
+    pub start_at: String,
+    pub stop_at: String,
+    /// "", "sleep" or "shutdown" once the list is empty. Applies once.
+    pub when_done: String,
+}
+
+/// Minute of day from "HH:MM".
+fn clock(s: &str) -> Option<u32> {
+    let (h, m) = s.split_once(':')?;
+    let (h, m) = (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?);
+    (h < 24 && m < 60).then_some(h * 60 + m)
+}
+
+/// Windows may wrap around midnight; equal times mean all day.
+fn in_window(now: u32, start: u32, stop: u32) -> bool {
+    if start <= stop { start == stop || (start..stop).contains(&now) } else { now >= start || now < stop }
+}
+
+impl Settings {
+    fn open_now(&self) -> bool {
+        match (self.schedule, clock(&self.start_at), clock(&self.stop_at)) {
+            (true, Some(a), Some(b)) => in_window(crate::platform::minute_of_day(), a, b),
+            _ => true,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -100,6 +132,14 @@ impl Default for Settings {
             lang: "vi".into(),
             theme: "system".into(),
             notify: true,
+            doh: false,
+            local_addrs: String::new(),
+            autostart: false,
+            clipboard: false,
+            schedule: false,
+            start_at: "01:00".into(),
+            stop_at: "06:00".into(),
+            when_done: String::new(),
         }
     }
 }
@@ -143,6 +183,8 @@ pub enum Event {
     Changed { item: Box<Item> },
     Finished { item: Box<Item> },
     Removed { id: i64 },
+    /// The last download ended and the user asked for this.
+    Idle { action: String },
 }
 
 struct Run {
@@ -156,6 +198,8 @@ struct State {
     settings: Settings,
     next_id: i64,
     closing: bool,
+    /// Outside the schedule: running ones were stopped and stay queued.
+    halted: bool,
 }
 
 pub struct Manager {
@@ -189,9 +233,10 @@ impl Manager {
         }
         let limiter = Arc::new(Limiter::default());
         limiter.set(settings.limit);
+        crate::dns::DOH.store(settings.doh, Relaxed);
         let next_id = items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
         Ok(Arc::new(Manager {
-            st: Mutex::new(State { items, running: HashMap::new(), settings, next_id, closing: false }),
+            st: Mutex::new(State { items, running: HashMap::new(), settings, next_id, closing: false, halted: false }),
             store,
             limiter,
             notify: Box::new(notify),
@@ -211,6 +256,10 @@ impl Manager {
         self.st.lock().unwrap().items.iter().find(|i| i.id == id).cloned()
     }
 
+    pub fn known_hosts(&self) -> &Path {
+        &self.known_hosts
+    }
+
     pub fn settings(&self) -> Settings {
         self.st.lock().unwrap().settings.clone()
     }
@@ -220,8 +269,9 @@ impl Manager {
         s.max_conns = s.max_conns.clamp(1, 256);
         self.store.save_settings(&s)?;
         self.limiter.set(s.limit);
+        crate::dns::DOH.store(s.doh, Relaxed);
         self.st.lock().unwrap().settings = s;
-        self.pump();
+        self.tick();
         Ok(())
     }
 
@@ -390,11 +440,27 @@ impl Manager {
                 // Only this item's own partial data.
                 let _ = std::fs::remove_file(filename::part_path(&p));
                 let _ = std::fs::remove_file(filename::journal_path(&p));
-            } else if delete_file {
-                std::fs::remove_file(p)?;
+                if matches!(item.kind, Kind::Hls | Kind::Site) {
+                    remove_tracks(&p);
+                }
+                // Torrent data stays: the folder may hold files that are not ours.
+            } else if delete_file && p.exists() {
+                tokio::task::spawn_blocking(move || crate::platform::recycle(&p)).await.map_err(|e| Error::Other(e.to_string()))??;
             }
         }
         Ok(())
+    }
+
+    /// Apply the schedule; call now and then (and whenever settings change).
+    pub fn tick(self: &Arc<Self>) {
+        {
+            let mut st = self.st.lock().unwrap();
+            st.halted = !st.settings.open_now();
+            if st.halted {
+                st.running.values().for_each(|r| r.cancel.cancel());
+            }
+        }
+        self.pump();
     }
 
     /// Start whatever the limits allow.
@@ -402,7 +468,7 @@ impl Manager {
         loop {
             let (item, stats, cancel) = {
                 let mut st = self.st.lock().unwrap();
-                if st.closing || st.running.len() >= st.settings.max_parallel {
+                if st.closing || st.halted || st.running.len() >= st.settings.max_parallel {
                     return;
                 }
                 let Some(i) = st.items.iter_mut().find(|i| i.status == Status::Queued) else { return };
@@ -444,6 +510,7 @@ impl Manager {
         req.max_conns = s.max_conns;
         req.proxy = Some(s.proxy).filter(|p| !p.is_empty());
         req.limiter = self.limiter.clone();
+        req.local_addrs = s.local_addrs.split(',').filter_map(|a| a.trim().parse().ok()).collect();
 
         let mut tries = 0;
         let res = loop {
@@ -473,7 +540,10 @@ impl Manager {
         };
         self.st.lock().unwrap().running.remove(&item.id);
         self.idle.notify_waiters();
-        let closing = self.st.lock().unwrap().closing;
+        let closing = {
+            let st = self.st.lock().unwrap();
+            st.closing || st.halted
+        };
         let done = self.edit(item.id, |i| {
             i.total = stats.total.load(Relaxed);
             i.done = stats.done.load(Relaxed);
@@ -501,6 +571,15 @@ impl Manager {
         });
         if let Some(item) = done.filter(|i| i.status.is_done()) {
             (self.notify)(Event::Finished { item: Box::new(item) });
+            let action = {
+                let mut st = self.st.lock().unwrap();
+                let busy = st.items.iter().any(|i| matches!(i.status, Status::Running | Status::Queued));
+                if busy || st.closing { String::new() } else { std::mem::take(&mut st.settings.when_done) }
+            };
+            if !action.is_empty() {
+                let _ = self.store.save_settings(&self.settings());
+                (self.notify)(Event::Idle { action });
+            }
         }
         self.pump();
     }
@@ -570,6 +649,38 @@ impl Manager {
             }
             let _ = tokio::time::timeout(Duration::from_millis(100), self.idle.notified()).await;
         }
+    }
+}
+
+/// Partial tracks of one video: `stem.audio.capy`, `stem.f137.mp4.capy` and their journals.
+fn remove_tracks(p: &Path) {
+    let stem = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    for e in p.parent().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if is_track(&name, &stem) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+fn is_track(name: &str, stem: &str) -> bool {
+    let Some(rest) = name.strip_prefix(stem).and_then(|r| r.strip_prefix('.')) else { return false };
+    let Some(rest) = rest.strip_suffix(".capy").or_else(|| rest.strip_suffix(".capy.json")) else { return false };
+    rest == "audio" || (rest.starts_with('f') && rest.matches('.').count() == 1 && rest[1..].starts_with(|c: char| c.is_ascii_digit()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schedule_window() {
+        assert!(in_window(60, 60, 360) && !in_window(360, 60, 360) && !in_window(0, 60, 360));
+        assert!(in_window(1430, 1380, 300) && in_window(10, 1380, 300) && !in_window(600, 1380, 300));
+        assert!(in_window(5, 0, 0));
+        assert!(is_track("v.f137.mp4.capy", "v") && is_track("v.audio.capy.json", "v"));
+        assert!(!is_track("v.film.mp4.capy", "v") && !is_track("v2.f1.mp4.capy", "v") && !is_track("v.f1.mp4", "v"));
+        assert_eq!((clock("01:30"), clock("24:00"), clock("x")), (Some(90), None, None));
     }
 }
 

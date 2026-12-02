@@ -1,14 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod system;
 
 use capy_engine::queue::{Add, Event, Item, Live, Manager, Settings};
-use capy_engine::http;
+use capy_engine::link::{self, Kind};
+use capy_engine::{Stats, http, peek, site, tools, torrent};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, Ordering::{Relaxed, SeqCst}};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -34,22 +36,90 @@ fn boot(m: Mgr) -> Boot {
     Boot { items: m.items(), settings: m.settings(), version: env!("CARGO_PKG_VERSION") }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Default)]
 struct ProbeInfo {
+    kind: Kind,
     name: String,
     total: Option<u64>,
     ranges: bool,
-    mime: Option<String>,
+    html: bool,
+    files: Option<Vec<torrent::Entry>>,
+}
+
+fn request(url: &str, m: &Manager) -> Res<(http::Request, Kind)> {
+    let l = link::parse(url).map_err(msg)?;
+    let mut req = http::Request::new(l.url, "");
+    req.proxy = Some(m.settings().proxy).filter(|p| !p.is_empty());
+    req.known_hosts = m.known_hosts().into();
+    match (l.kind, l.login) {
+        (Kind::Ftp | Kind::Sftp, login) => req.login = login,
+        (_, Some(login)) => req.headers.push(("authorization".into(), link::basic(&login))),
+        _ => {}
+    }
+    Ok((req, l.kind))
 }
 
 #[tauri::command]
 async fn probe(url: String, m: Mgr<'_>) -> Res<ProbeInfo> {
-    let mut req = http::Request::new(&url, "");
-    req.proxy = Some(m.settings().proxy).filter(|p| !p.is_empty());
-    let c = http::clients(&req).map_err(msg)?;
-    let p = tokio::time::timeout(Duration::from_secs(20), http::probe(&c[0], &url)).await;
-    let p = p.map_err(msg)?.map_err(msg)?;
-    Ok(ProbeInfo { name: p.name, total: p.remote.total, ranges: p.remote.ranges, mime: p.mime })
+    let (req, kind) = request(&url, &m)?;
+    match kind {
+        Kind::Torrent => {
+            let (name, files) = m.torrents.list(&req.urls[0]).await.map_err(msg)?;
+            let total = Some(files.iter().map(|f| f.size).sum());
+            Ok(ProbeInfo { kind, name, total, ranges: true, html: false, files: Some(files) })
+        }
+        Kind::Site | Kind::Hls | Kind::Metalink => Ok(ProbeInfo { kind, ..ProbeInfo::default() }),
+        _ => {
+            let p = tokio::time::timeout(Duration::from_secs(30), http::probe_any(&req)).await;
+            let p = p.map_err(msg)?.map_err(msg)?;
+            let mime = p.mime.as_deref().unwrap_or("");
+            let kind = if mime.to_ascii_lowercase().contains("mpegurl") { Kind::Hls } else { kind };
+            let html = mime.starts_with("text/html");
+            Ok(ProbeInfo { kind, name: p.name, total: p.remote.total, ranges: p.remote.ranges, html, files: None })
+        }
+    }
+}
+
+#[tauri::command]
+async fn site_list(url: String, m: Mgr<'_>) -> Res<Vec<site::Entry>> {
+    site::list(&m.tools, &request(&url, &m)?.0).await.map_err(msg)
+}
+
+#[tauri::command]
+async fn scan_page(url: String, m: Mgr<'_>) -> Res<Vec<String>> {
+    peek::page(&request(&url, &m)?.0).await.map_err(msg)
+}
+
+#[tauri::command]
+async fn zip_list(id: i64, m: Mgr<'_>) -> Res<Vec<peek::Entry>> {
+    let item = m.item(id).ok_or("not found")?;
+    let (mut req, _) = request(&item.url, &m)?;
+    req.headers.extend(item.headers.into_iter().filter(|(k, _)| !k.starts_with("x-capy")));
+    peek::zip(&req).await.map_err(msg)
+}
+
+#[tauri::command]
+fn tools_status(m: Mgr) -> Vec<tools::ToolStatus> {
+    m.tools.status()
+}
+
+/// Only ever called from the consent dialog.
+#[tauri::command]
+async fn tools_install(names: Vec<String>, app: AppHandle, m: Mgr<'_>) -> Res<()> {
+    for n in names {
+        let st = Arc::new(Stats::default());
+        let (app, st2, n2) = (app.clone(), st.clone(), n.clone());
+        let beat = tauri::async_runtime::spawn(async move {
+            loop {
+                let _ = app.emit("tool", (&n2, st2.received.load(Relaxed), st2.total.load(Relaxed)));
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        });
+        let r = m.tools.install(&n, &st).await.map_err(msg);
+        beat.abort();
+        r?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -82,6 +152,9 @@ fn set_url(id: i64, url: String, m: Mgr) -> Res<()> {
 
 #[tauri::command]
 fn set_settings(settings: Settings, m: Mgr) -> Res<()> {
+    if settings.autostart != m.settings().autostart {
+        system::set_autostart(settings.autostart).map_err(msg)?;
+    }
     m.set_settings(settings).map_err(msg)
 }
 
@@ -155,9 +228,19 @@ fn show(app: &AppHandle) {
     });
 }
 
+/// Links that are clearly downloads; copying an ordinary page address must not pop up a window.
+fn clip_worthy(s: &str) -> bool {
+    use capy_engine::filename;
+    match link::parse(s) {
+        Ok(l) if l.kind != Kind::Http => l.kind != Kind::Site,
+        Ok(l) => filename::from_url(&l.url).is_some_and(|n| filename::category(&n) != "Other"),
+        Err(_) => false,
+    }
+}
+
 fn add_args(app: &AppHandle, args: &[String]) {
     let m = app.state::<Arc<Manager>>();
-    for a in args.iter().filter(|a| a.starts_with("http://") || a.starts_with("https://")) {
+    for a in args.iter().filter(|a| link::parse(a).is_ok()) {
         let _ = m.add(Add { url: a.clone(), ..Add::default() });
     }
 }
@@ -177,6 +260,11 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             boot,
             probe,
+            site_list,
+            scan_page,
+            zip_list,
+            tools_status,
+            tools_install,
             add,
             pause,
             resume,
@@ -201,6 +289,9 @@ fn main() {
                 {
                     let body = item.name.clone().unwrap_or_default();
                     let _ = ev.notification().builder().title("CapyLoad").body(body).show();
+                }
+                if let Event::Idle { action } = &e {
+                    system::power(action);
                 }
                 if ev.get_webview_window("main").is_some() {
                     let _ = ev.emit("item", e);
@@ -254,7 +345,32 @@ fn main() {
                 eprintln!("browser registration failed: {e}");
             }
             tauri::async_runtime::spawn(bridge::serve(h.clone()));
-            m.pump();
+            m.tick();
+            let clock = m.clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                    if clock.settings().schedule {
+                        clock.tick();
+                    }
+                }
+            });
+            let clip = h.clone();
+            system::watch_clipboard(move |text| {
+                let on = clip.state::<Arc<Manager>>().settings().clipboard;
+                let one = text.trim();
+                if !on || one.contains(char::is_whitespace) || !clip_worthy(one) {
+                    return;
+                }
+                let had_window = clip.get_webview_window("main").is_some();
+                show(&clip);
+                let (app, url) = (clip.clone(), one.to_string());
+                tauri::async_runtime::spawn(async move {
+                    // A fresh window needs a moment before it listens.
+                    tokio::time::sleep(Duration::from_millis(if had_window { 50 } else { 1500 })).await;
+                    let _ = app.emit("clip", url);
+                });
+            });
             add_args(&h, &args);
             if !args.iter().any(|a| a == "--tray") {
                 show(&h);

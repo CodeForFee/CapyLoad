@@ -10,7 +10,7 @@ use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -141,6 +141,7 @@ pub fn clients(req: &Request) -> Result<Vec<Client>, Error> {
         let mut b = Client::builder()
             .http1_only()
             .default_headers(headers.clone())
+            .dns_resolver(Arc::new(crate::dns::Resolver))
             .connect_timeout(Duration::from_secs(15))
             .tcp_nodelay(true)
             .tcp_keepalive(Duration::from_secs(30))
@@ -260,6 +261,9 @@ impl Drop for Reserved {
         ACTIVE.lock().unwrap().remove(&self.0);
     }
 }
+
+/// Connection counts that worked best, per host, for the lifetime of the app.
+static BEST: LazyLock<Mutex<HashMap<String, usize>>> = LazyLock::new(Default::default);
 
 /// Pick the target path and whatever an earlier run left for it.
 fn reserve(req: &Request, p: &Probe) -> Result<(Reserved, Intervals), Error> {
@@ -621,6 +625,7 @@ async fn ranged(
         move |done: Intervals| Journal { remote: remote.clone(), done }.save(&journal)
     };
     let missing = done.missing(total);
+    let host = host_of(&p.final_url);
     let disk = Disk::open(&filename::part_path(path), Some(total), done.clone(), max)?;
     save(done.clone())?;
     let ctx = Arc::new(Ctx {
@@ -632,7 +637,7 @@ async fn ranged(
         st: st.clone(),
         limiter: req.limiter.clone(),
         cancel: cancel.clone(),
-        target: AtomicUsize::new(max.min(8)),
+        target: AtomicUsize::new(BEST.lock().unwrap().get(&host).copied().unwrap_or(8).clamp(1, max)),
         conns: AtomicUsize::new(0),
         avg: AtomicU64::new(0),
         slow_budget: AtomicU32::new(64),
@@ -643,6 +648,7 @@ async fn ranged(
         stop: AtomicBool::new(false),
     });
 
+    let started = Instant::now();
     let mut workers = JoinSet::new();
     // The probe's body already streams from byte 0; use it if that byte is still needed.
     if let (Some(r), Some(&(0, _))) = (resp, missing.first()) {
@@ -692,6 +698,10 @@ async fn ranged(
     }
     st.conns.store(0, Relaxed);
     st.active.lock().unwrap().clear();
+    let best = ctx.target.load(Relaxed);
+    if started.elapsed() > Duration::from_secs(5) {
+        BEST.lock().unwrap().insert(host, best);
+    }
     let ctx = Arc::into_inner(ctx).expect("all workers joined");
     let done = tokio::task::block_in_place(|| ctx.disk.close())?;
     st.done.store(done.total(), Relaxed);
@@ -703,6 +713,10 @@ async fn ranged(
         return Err(e);
     }
     Err(if cancel.is_cancelled() { Error::Paused } else { Error::Truncated })
+}
+
+fn host_of(u: &str) -> String {
+    url::Url::parse(u).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default()
 }
 
 impl Ctx {

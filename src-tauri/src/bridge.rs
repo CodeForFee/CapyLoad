@@ -3,6 +3,7 @@
 //! Chrome starts this same exe with `chrome-extension://<id>/` as an argument and talks to it over
 //! stdio. That short-lived process relays one message to the running app through a named pipe that
 //! only the current Windows user may open.
+use capy_engine::link::Kind;
 use capy_engine::queue::{Add, Manager};
 use capy_engine::{filename, http};
 use serde::{Deserialize, Serialize};
@@ -82,6 +83,7 @@ struct Msg {
     /// What the browser saw, to make sure we are being served the same thing.
     size: Option<u64>,
     html: bool,
+    kind: Option<Kind>,
 }
 
 #[derive(Serialize)]
@@ -127,6 +129,10 @@ async fn handle(app: &tauri::AppHandle, raw: &[u8]) -> Reply {
 /// The browser gives up its own download only after this succeeds, so prove the link works first:
 /// one-time links and pages behind extra checks stay with the browser.
 async fn add(mgr: &Arc<Manager>, m: Msg) -> Result<(), String> {
+    if m.kind.is_some_and(|k| k != Kind::Http) {
+        let add = Add { url: m.url, kind: m.kind, headers: clean(m.headers), name: m.name, ..Add::default() };
+        return mgr.add(add).map(drop).map_err(|e| e.to_string());
+    }
     let mut req = http::Request::new(&m.url, "");
     req.headers = clean(m.headers);
     req.proxy = Some(mgr.settings().proxy).filter(|p| !p.is_empty());

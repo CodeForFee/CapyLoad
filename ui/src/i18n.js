@@ -17,6 +17,12 @@ const vi = {
   sDir: 'Thư mục lưu', sCat: 'Tự xếp vào thư mục theo loại tệp', sPar: 'Số lượt tải cùng lúc', sConn: 'Kết nối tối đa mỗi tệp', sConnHint: 'App tự dò mức nhanh nhất trong giới hạn này.',
   sLimit: 'Giới hạn tốc độ (MB/s)', sLimitHint: '0 là không giới hạn.', sProxy: 'Proxy', sProxyHint: 'Ví dụ socks5://127.0.0.1:1080. Để trống để theo Windows.',
   sLang: 'Ngôn ngữ', sTheme: 'Giao diện', system: 'Theo hệ thống', dark: 'Tối', light: 'Sáng', sNotify: 'Thông báo khi tải xong', general: 'Chung', net: 'Mạng',
+  kind_http: 'Tệp', kind_ftp: 'FTP', kind_sftp: 'SFTP', kind_hls: 'Video HLS', kind_site: 'Trang video', kind_torrent: 'Torrent', kind_metalink: 'Metalink',
+  asVideo: 'Tìm video trong trang này', scan: 'Quét link tệp trong trang', noLinks: 'Không thấy link tệp nào trong trang.', quality: 'Chất lượng', best: 'Chất lượng cao nhất', audioOnly: 'Chỉ lấy âm thanh',
+  subs: 'Kèm phụ đề', playlist: 'Xem danh sách phát', zip: 'Nội dung tệp ZIP', tools: 'Công cụ video', toolsHint: 'Chỉ cần cho trang video và ghép hình với tiếng. Tải từ nguồn chính thức, có kiểm tra SHA-256.',
+  install: 'Cài', installAll: 'Cài tất cả', installed: 'Đã có', update: 'Cập nhật', needTool: 'Cần {0} để tải mục này.',
+  sAuto: 'Khởi động cùng Windows (chạy ở khay)', sClip: 'Hỏi tải khi sao chép link tệp', sSeed: 'Tỉ lệ chia sẻ torrent rồi dừng', sNics: 'Dùng nhiều card mạng (IP)', sNicsHint: 'Địa chỉ IP của từng card, cách nhau dấu phẩy. Để trống để Windows chọn.',
+  sDoh: 'Tra tên miền mã hóa (DNS over HTTPS)', sTime: 'Hẹn giờ', sSched: 'Chỉ tải trong khung giờ', sFrom: 'Từ', sTo: 'Đến', sDone: 'Khi tải xong hết (một lần)', doNothing: 'Không làm gì', sleep: 'Cho máy ngủ', shutdown: 'Tắt máy sau 1 phút',
 };
 const en = {
   all: 'All', running: 'Downloading', queued: 'Waiting', paused: 'Paused', done: 'Finished', error: 'Failed',
@@ -37,5 +43,11 @@ const en = {
   sDir: 'Download folder', sCat: 'Sort into folders by file type', sPar: 'Simultaneous downloads', sConn: 'Max connections per file', sConnHint: 'CapyLoad finds the fastest number below this.',
   sLimit: 'Speed limit (MB/s)', sLimitHint: '0 means unlimited.', sProxy: 'Proxy', sProxyHint: 'For example socks5://127.0.0.1:1080. Empty follows Windows.',
   sLang: 'Language', sTheme: 'Appearance', system: 'Match system', dark: 'Dark', light: 'Light', sNotify: 'Notify when a download finishes', general: 'General', net: 'Network',
+  kind_http: 'File', kind_ftp: 'FTP', kind_sftp: 'SFTP', kind_hls: 'HLS video', kind_site: 'Video page', kind_torrent: 'Torrent', kind_metalink: 'Metalink',
+  asVideo: 'Find the video on this page', scan: 'Scan page for file links', noLinks: 'No file links on this page.', quality: 'Quality', best: 'Best quality', audioOnly: 'Audio only',
+  subs: 'With subtitles', playlist: 'Show playlist', zip: 'Inside this ZIP', tools: 'Video tools', toolsHint: 'Only needed for video pages and for joining picture and sound. Official sources, SHA-256 verified.',
+  install: 'Install', installAll: 'Install all', installed: 'Installed', update: 'Update', needTool: 'This needs {0}.',
+  sAuto: 'Start with Windows (in the tray)', sClip: 'Offer to download copied file links', sSeed: 'Torrent share ratio, then stop', sNics: 'Use several network cards (IPs)', sNicsHint: 'IP address of each card, separated by commas. Empty lets Windows choose.',
+  sDoh: 'Encrypted name lookup (DNS over HTTPS)', sTime: 'Schedule', sSched: 'Only download between', sFrom: 'From', sTo: 'To', sDone: 'When everything is finished (once)', doNothing: 'Do nothing', sleep: 'Sleep', shutdown: 'Shut down after 1 minute',
 };
 export const langs = { vi, en };

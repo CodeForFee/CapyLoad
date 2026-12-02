@@ -1,11 +1,13 @@
 //! CapyLoad download engine. Knows nothing about the UI.
 pub mod disk;
+pub mod dns;
 pub mod filename;
 pub mod ftp;
 pub mod hls;
 pub mod http;
 pub mod link;
 pub mod metalink;
+pub mod peek;
 pub mod platform;
 pub mod queue;
 pub mod segment;

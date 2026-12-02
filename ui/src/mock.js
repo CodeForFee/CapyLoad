@@ -7,6 +7,7 @@ const item = (id, name, status, done, total, extra = {}) => ({
   error: null, changed: false, created: 1796000000 + id, finished: status === 'done' ? 1796000900 + id : 0, ...extra,
 });
 let items = [
+  item(0, 'Phim tài liệu', 'error', 0, 0, { kind: 'site', need: 'yt-dlp', error: 'x' }),
   item(1, 'ubuntu-26.04-desktop-amd64.iso', 'running', 2.1 * GB, 6.2 * GB),
   item(2, 'Bài giảng Giải tích 2 - buổi 14.mp4', 'running', 0.4 * GB, 0.9 * GB),
   item(3, 'blender-5.1-windows-x64.msi', 'paused', 0.12 * GB, 0.41 * GB),
@@ -18,13 +19,16 @@ let items = [
 ];
 const settings = {
   dir: 'D:\\Downloads', categorize: true, maxParallel: 4, maxConns: 128, limit: 0, proxy: '',
-  lang: 'vi', theme: 'system', notify: true,
+  seedRatio: 1, doh: false, localAddrs: '', autostart: false, clipboard: false, schedule: false, startAt: '01:00', stopAt: '06:00', whenDone: '', lang: 'vi', theme: 'system', notify: true,
 };
 const handlers = {
+  tools_status: () => [{ name: 'yt-dlp', installed: false, source: 'github.com/yt-dlp/yt-dlp', approx_mb: 24 }, { name: 'ffmpeg', installed: true, source: 'gyan.dev/ffmpeg', approx_mb: 120 }],
+  zip_list: () => [{ name: 'a/b.txt', size: 5 }],
+  site_list: () => [{ url: 'https://y/1', title: 'Tập 1' }, { url: 'https://y/2', title: 'Tập 2' }],
   boot: () => ({ items, settings, version: '0.1.0' }),
   probe: ({ url }) =>
     new Promise((ok, no) =>
-      setTimeout(() => (url.includes('bad') ? no('server answered HTTP 404') : ok({ name: url.split('/').pop() || 'download', total: 734003200, ranges: true })), 500),
+      setTimeout(() => (url.includes('bad') ? no('server answered HTTP 404') : ok(url.startsWith('magnet:') ? { kind: 'torrent', name: 'pack', total: 6e6, ranges: true, files: [{ index: 0, name: 'a.mkv', size: 5e6 }, { index: 1, name: 'b.srt', size: 1e6 }] } : url.includes('youtube') ? { kind: 'site', name: '', total: null } : { kind: 'http', html: url.includes('page'), name: url.split('/').pop() || 'download', total: 734003200, ranges: true })), 500),
     ),
 };
 const listeners = {};
@@ -39,7 +43,7 @@ const emit = (event, payload) =>
   (listeners[event] ?? []).forEach((id) => window.__TAURI_INTERNALS__.runCallback(id, { event, id, payload }));
 let got = { 1: 0, 2: 0 };
 setInterval(() => {
-  const live = items.slice(0, 2).map((i) => {
+  const live = items.slice(1, 3).map((i) => {
     const d = (i.id === 1 ? 11e6 : 3e6) * (0.8 + Math.random() * 0.4);
     got[i.id] += d;
     i.done = Math.min(i.total, i.done + d);

@@ -44,7 +44,7 @@ const size = (n) => (n ? `${(n / 1048576).toFixed(1)} MB` : '');
     b.onclick = async () => {
       b.disabled = true;
       const headers = [['Referer', tab.url], ['User-Agent', navigator.userAgent]];
-      const r = await chrome.runtime.sendMessage({ cmd: 'media', url: m.url, headers });
+      const r = await chrome.runtime.sendMessage({ cmd: 'media', url: m.url, kind: m.kind, name: m.stream ? (tab.title || '').slice(0, 120) || null : null, headers });
       b.textContent = r?.ok ? msg('sent') : msg('get');
       b.disabled = !!r?.ok;
       if (!r?.ok) b.title = r?.error ?? '';

@@ -13,6 +13,9 @@ use windows_sys::Win32::System::Ioctl::*;
 use windows_sys::Win32::System::Power::*;
 use windows_sys::Win32::System::SystemInformation::*;
 use windows_sys::Win32::System::Threading::*;
+use windows_sys::Win32::UI::Shell::{
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW,
+};
 
 /// Sparse files let far offsets be written without NTFS zero-filling everything before them.
 /// Best effort: FAT/exFAT have no sparse support and simply stay dense.
@@ -76,6 +79,25 @@ pub fn buffer_budget() -> usize {
     m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
     let free = if unsafe { GlobalMemoryStatusEx(&mut m) } != 0 { m.ullAvailPhys } else { 1 << 30 };
     (free / 20).clamp(16 << 20, 256 << 20) as usize
+}
+
+/// Move a file or folder to the Recycle Bin.
+pub fn recycle(path: &Path) -> io::Result<()> {
+    // Double NUL: the API takes a list.
+    let from: Vec<u16> = std::path::absolute(path)?.as_os_str().encode_wide().chain([0, 0]).collect();
+    let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.as_ptr();
+    op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING) as u16;
+    let r = unsafe { SHFileOperationW(&mut op) };
+    if r == 0 && op.fAnyOperationsAborted == 0 { Ok(()) } else { Err(io::Error::other("could not move to the Recycle Bin")) }
+}
+
+/// Minutes since local midnight.
+pub fn minute_of_day() -> u32 {
+    let mut t = unsafe { std::mem::zeroed() };
+    unsafe { GetLocalTime(&mut t) };
+    t.wHour as u32 * 60 + t.wMinute as u32
 }
 
 pub fn free_space(dir: &Path) -> Option<u64> {

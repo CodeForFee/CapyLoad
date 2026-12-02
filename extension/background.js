@@ -83,7 +83,7 @@ chrome.webRequest.onHeadersReceived.addListener(
     // Segments of a stream are useless one by one.
     const file = /^(video|audio)\//i.test(type) && !/\.(ts|m4s|cmfv|cmfa|aac)$/i.test(path) && !/mp2t/i.test(type) && total > 1e6;
     if (!stream && !file) return;
-    const m = { url: d.url, type: type.split(';')[0], total: stream ? 0 : total, stream, name: path.split('/').pop() };
+    const m = { url: d.url, type: type.split(';')[0], total: stream ? 0 : total, stream, name: path.split('/').pop(), kind: stream ? (/dash/i.test(type) || /\.mpd$/i.test(path) ? 'site' : 'hls') : 'http' };
     chain = chain.then(() => remember(d.tabId, m)).catch(() => {});
   },
   { urls: ['http://*/*', 'https://*/*'], types: ['media', 'xmlhttprequest', 'other', 'object'] },
@@ -104,7 +104,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
   const job =
     m.cmd === 'media'
-      ? send({ cmd: 'add', url: m.url, headers: seen.get(m.url)?.headers ?? m.headers ?? [], html: true })
+      ? send({ cmd: 'add', url: m.url, kind: m.kind, name: m.name, headers: seen.get(m.url)?.headers ?? m.headers ?? [], html: true })
       : m.cmd === 'ping' || m.cmd === 'show'
         ? send({ cmd: m.cmd })
         : Promise.reject(new Error('unknown'));

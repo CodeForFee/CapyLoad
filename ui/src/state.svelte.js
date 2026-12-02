@@ -40,7 +40,14 @@ const TYPES = {
 };
 const byExt = new Map(Object.entries(TYPES).flatMap(([k, v]) => v.split(' ').map((e) => [e, k])));
 export const typeNames = [...Object.keys(TYPES), 'Other'];
-export const nameOf = (i) => i.name ?? decodeURI(i.url.split(/[?#]/)[0].split('/').filter(Boolean).pop() ?? i.url);
+const guess = (url) => {
+  try {
+    return url.startsWith('magnet:') ? (new URLSearchParams(url.slice(8)).get('dn') ?? 'magnet') : decodeURIComponent(url.split(/[?#]/)[0].split('/').filter(Boolean).pop());
+  } catch {
+    return url;
+  }
+};
+export const nameOf = (i) => i.name ?? guess(i.url);
 export const typeOf = (i) => byExt.get(nameOf(i).split('.').pop().toLowerCase()) ?? 'Other';
 
 export function bytes(n) {
@@ -86,6 +93,7 @@ export async function boot() {
   // Listen first: nothing that changes while the list loads may get lost.
   await listen('live', (e) => onLive(e.payload));
   await listen('item', ({ payload: e }) => {
+    if (e.type === 'idle') return void (app.settings.whenDone = '');
     if (e.type === 'removed') {
       app.items = app.items.filter((i) => i.id !== e.id);
       app.selected = app.selected.filter((id) => id !== e.id);
@@ -95,6 +103,7 @@ export async function boot() {
     if (k < 0) app.items.push(e.item);
     else app.items[k] = e.item;
   });
+  await listen('clip', (e) => !app.dialog && (app.dialog = { kind: 'add', text: e.payload }));
   const b = await invoke('boot');
   Object.assign(app, { items: b.items, settings: b.settings, version: b.version, ready: true });
 }
@@ -114,4 +123,4 @@ export function expand(text) {
     return Array.from({ length: b - a + 1 }, (_, i) => line.replace(m[0], String(a + i).padStart(m[1].length, '0')));
   });
 }
-export const isLink = (s) => /^https?:\/\/[^\s/]+/i.test(s);
+export const isLink = (s) => /^((https?|ftps?|sftp|webdavs?|davs?|ipfs):\/\/[^\s/]+|magnet:\?\S+)/i.test(s);

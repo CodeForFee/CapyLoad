@@ -6,6 +6,8 @@
   import SettingsDialog from './SettingsDialog.svelte';
   import RemoveDialog from './RemoveDialog.svelte';
   import LinkDialog from './LinkDialog.svelte';
+  import ToolsDialog from './ToolsDialog.svelte';
+  import ZipDialog from './ZipDialog.svelte';
 
   boot();
 
@@ -162,6 +164,8 @@
 {#if app.dialog?.kind === 'add'}<AddDialog text={app.dialog.text} />{/if}
 {#if app.dialog?.kind === 'settings'}<SettingsDialog />{/if}
 {#if app.dialog?.kind === 'remove'}<RemoveDialog items={app.dialog.items} />{/if}
+{#if app.dialog?.kind === 'tools'}<ToolsDialog />{/if}
+{#if app.dialog?.kind === 'zip'}<ZipDialog item={app.dialog.item} />{/if}
 {#if app.dialog?.kind === 'link'}<LinkDialog item={app.dialog.item} />{/if}
 {#if app.toast}<div class="toast" role="alert">{app.toast}</div>{/if}
 

@@ -123,11 +123,17 @@ impl Net {
 
     async fn media(&self, url: &Url) -> Result<(Url, MediaPlaylist), Error> {
         let (base, text) = self.fetch(url, None, MAX_PLAYLIST as u64, false).await?;
-        match m3u8_rs::parse_playlist_res(&text) {
+        match m3u8_rs::parse_playlist_res(&normalize(&text)) {
             Ok(Playlist::MediaPlaylist(m)) => Ok((base, m)),
             _ => Err(other("not a media playlist")),
         }
     }
+}
+
+/// m3u8-rs 6.0.1 drops `#EXT-X-KEY:METHOD=NONE` unless it carries an IV (its check is inverted),
+/// which would make us "decrypt" plain segments into garbage.
+fn normalize(playlist: &[u8]) -> Vec<u8> {
+    String::from_utf8_lossy(playlist).replace("#EXT-X-KEY:METHOD=NONE", "#EXT-X-KEY:METHOD=NONE,IV=0x0").into_bytes()
 }
 
 fn join(base: &Url, uri: &str) -> Result<Url, Error> {
@@ -276,7 +282,7 @@ pub async fn download(
     let start = Url::parse(&req.urls[0]).map_err(other)?;
     let (base, text) = net.fetch(&start, None, MAX_PLAYLIST as u64, false).await?;
     let (mut video, mut audio) = (base.clone(), None);
-    match m3u8_rs::parse_playlist_res(&text) {
+    match m3u8_rs::parse_playlist_res(&normalize(&text)) {
         Ok(Playlist::MediaPlaylist(_)) => {}
         Ok(Playlist::MasterPlaylist(m)) => {
             let max = wanted_height(format);
@@ -369,7 +375,7 @@ mod tests {
     use super::*;
 
     fn media(s: &str) -> MediaPlaylist {
-        m3u8_rs::parse_media_playlist_res(s.as_bytes()).unwrap()
+        m3u8_rs::parse_media_playlist_res(&normalize(s.as_bytes())).unwrap()
     }
 
     #[test]
