@@ -23,7 +23,7 @@ Route by capability first, then cheapest. Delete rows for models this project do
 
 | model | scope (file globs) | task | since (UTC) | status |
 |---|---|---|---|---|
-| claude-opus-5-5 (4029c81d) | Cargo.toml .gitignore crates/** src-tauri/** ui/** extension/** .agent/BRIEF.md | Build CapyLoad v1 per approved plan, milestone 1 first | 2026-12-02T14:29Z | wip |
+| — | nothing claimed | — | — | the whole repo is free |
 
 One owner per file. If your scope overlaps an open row, do not edit — see AGENTS.md.
 
@@ -44,4 +44,4 @@ One owner per file. If your scope overlaps an open row, do not edit — see AGEN
 ## Last 3 handoffs
 
 <!-- newest first, trimmed to three -->
-- 2026-12-02 claude-opus-5-5 (4029c81d): partial. User asked to pause; wait for their go-ahead. See .agent/log/2026-12-02T1543Z-claude-opus-5-5-4029c81d.md
+- 2026-12-03 claude-opus-5-5 (4029c81d): partial. v1 verified and hardened; open items in .agent/log/2026-12-02T1735Z-claude-opus-5-5-4029c81d.md
