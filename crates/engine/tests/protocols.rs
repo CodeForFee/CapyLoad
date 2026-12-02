@@ -479,3 +479,18 @@ async fn live() {
         println!("{:?} {:?} {} MB in {:.1}s {:?}", i.status, i.name, i.done >> 20, t.elapsed().as_secs_f64(), i.error);
     }
 }
+
+/// Public demo server with a trusted certificate: FTP, FTPS and SFTP against software we did not write.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "uses test.rebex.net"]
+async fn rebex() {
+    let e = Env::new("rebex");
+    for u in ["ftp", "ftps", "sftp"] {
+        let i = e.get(format!("{u}://demo:password@test.rebex.net/readme.txt")).await;
+        println!("{u}: {:?} {:?} {} bytes {:?}", i.status, i.name, i.done, i.error);
+        assert_eq!(i.status, Status::Done);
+    }
+    let i = e.get("ftps://demo:password@194.108.117.16/readme.txt".into()).await;
+    println!("certificate for another name: {:?} {:?}", i.status, i.error);
+    assert_eq!(i.status, Status::Error, "the certificate must match the host");
+}

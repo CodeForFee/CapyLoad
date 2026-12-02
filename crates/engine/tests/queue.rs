@@ -38,6 +38,8 @@ async fn queue_lifecycle() {
     // UI commands arrive on plain threads without a runtime.
     let m2 = m.clone();
     std::thread::spawn(move || m2.pump()).join().unwrap();
+    // The name is on record while the download still runs, not only afterwards.
+    until(&m, "name recorded", |m| m.items().iter().any(|i| i.name.as_deref() == Some("a.zip") && i.status == Status::Running)).await;
     let status = |m: &Arc<Manager>, k: usize| m.item(ids[k]).unwrap().status;
     until(&m, "two start", |m| m.live().iter().filter(|l| l.received > 0).count() == 2).await;
     assert_eq!(status(&m, 2), Status::Queued, "max_parallel ignored");

@@ -1,6 +1,6 @@
 //! BitTorrent through librqbit. The session starts with the first torrent, not with the app.
 use crate::{Bottleneck, CancellationToken, Error, Stats, platform};
-use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, ListenerOptions, Session, SessionOptions};
+use librqbit::{AddTorrent, DhtSessionConfig, AddTorrentOptions, AddTorrentResponse, ListenerOptions, Session, SessionOptions};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,6 +27,10 @@ impl Torrents {
     async fn session(&self) -> Result<&Arc<Session>, Error> {
         let start = async {
             let opts = SessionOptions {
+                // The default shares one port and state file with every other rqbit on the machine and
+                // fails if they are taken.
+                // ponytail: bootstraps from scratch each start; keep our own state file if that feels slow.
+                dht: Some(DhtSessionConfig { persistence: None, ..Default::default() }),
                 listen: Some(ListenerOptions { enable_upnp_port_forwarding: true, ..Default::default() }),
                 client_name_and_version: Some(crate::http::USER_AGENT.replace('/', " ")),
                 ..Default::default()

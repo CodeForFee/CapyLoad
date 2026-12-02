@@ -518,9 +518,21 @@ impl Manager {
             // Its own task, so a panic is one failed download rather than a stuck queue slot.
             let (r2, s2, c2) = (req.clone(), stats.clone(), cancel.clone());
             let (me, i2) = (self.clone(), item.clone());
-            let r = tokio::spawn(async move { me.transfer(&i2, &r2, &s2, &c2).await })
-                .await
-                .unwrap_or_else(|e| Err(Error::Other(e.to_string())));
+            let mut job = tokio::spawn(async move { me.transfer(&i2, &r2, &s2, &c2).await });
+            // Remember the chosen name at once: after a crash it is the only way back to the partial file.
+            let mut known = false;
+            let r = loop {
+                tokio::select! {
+                    r = &mut job => break r,
+                    _ = tokio::time::sleep(Duration::from_millis(100)), if !known => {
+                        known = stats.path.lock().unwrap().is_some();
+                        if known {
+                            self.pin(&item, &stats, &mut req);
+                        }
+                    }
+                }
+            };
+            let r = r.unwrap_or_else(|e| Err(Error::Other(e.to_string())));
             self.pin(&item, &stats, &mut req);
             let transient = matches!(
                 r,
