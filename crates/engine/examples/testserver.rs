@@ -30,6 +30,8 @@ pub struct State {
     pub sent: AtomicU64,
     /// Targets already served, for one-time links.
     pub served: Mutex<std::collections::HashSet<String>>,
+    /// Fixed answers by path.
+    pub files: Mutex<HashMap<String, Vec<u8>>>,
     /// Overrides for the next requests, changeable while a test runs.
     pub opts: Mutex<HashMap<String, String>>,
 }
@@ -86,6 +88,15 @@ async fn serve(mut s: TcpStream, st: &State) -> std::io::Result<()> {
         st.peak.fetch_max(now, SeqCst);
         if let Some(ms) = num("latency") {
             tokio::time::sleep(Duration::from_millis(ms)).await;
+        }
+        let file = st.files.lock().unwrap().get(path).cloned();
+        if let Some(b) = file {
+            s.write_all(format!("HTTP/1.1 200 OK
+Content-Length: {}
+
+", b.len()).as_bytes()).await?;
+            s.write_all(&b).await?;
+            continue;
         }
         // `flaky=3`: every third request fails with a 500.
         let flaky = num("flaky").is_some_and(|n| nth % n == n - 1);

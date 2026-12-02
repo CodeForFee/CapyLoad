@@ -8,6 +8,18 @@ name = "capy"
 path = "src/bin/capy.rs"
 
 [dependencies]
+aes = "0.9"
+base64 = "0.22"
+cbc = { version = "0.2", features = ["block-padding"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+librqbit = { version = "9", default-features = false, features = ["rust-tls"] }
+m3u8-rs = "6"
+quick-xml = "0.42"
+russh = { version = "0.65", default-features = false, features = ["aws-lc-rs", "rsa"] }
+russh-sftp = "4"
+rustls = { version = "0.23", default-features = false }
+rustls-platform-verifier = "0.7"
+suppaftp = { version = "13", features = ["tokio-rustls-aws-lc-rs"] }
 bytes = "1"
 httpdate = "1"
 percent-encoding = "2"
@@ -17,7 +29,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "signal", "process"] }
 tokio-util = "0.7"
 url = "2"
 windows-sys = { version = "0.61", features = [
@@ -25,3 +37,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_SystemServices",
   "Win32_System_Threading",
 ] }
+
+[dev-dependencies]
+cbc = { version = "0.2", features = ["alloc"] }
+rand = "0.10"

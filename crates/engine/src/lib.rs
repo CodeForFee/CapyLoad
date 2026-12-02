@@ -1,11 +1,19 @@
 //! CapyLoad download engine. Knows nothing about the UI.
 pub mod disk;
 pub mod filename;
+pub mod ftp;
+pub mod hls;
 pub mod http;
+pub mod link;
+pub mod metalink;
 pub mod platform;
 pub mod queue;
 pub mod segment;
+pub mod sftp;
+pub mod site;
 pub mod store;
+pub mod tools;
+pub mod torrent;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -40,6 +48,11 @@ pub enum Error {
     Net(#[from] reqwest::Error),
     #[error("disk: {0}")]
     Io(#[from] std::io::Error),
+    #[error("this needs {0}, which is not installed yet")]
+    NeedTool(&'static str),
+    /// Connection trouble outside HTTP; worth retrying.
+    #[error("network: {0}")]
+    Remote(String),
     #[error("{0}")]
     Other(String),
 }

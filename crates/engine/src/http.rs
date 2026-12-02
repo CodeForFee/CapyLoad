@@ -4,8 +4,8 @@
 //! HTTP/2 would squeeze all of them through one.
 use crate::disk::Disk;
 use crate::segment::{Intervals, Plan};
-use crate::{Bottleneck, CancellationToken, Error, Limiter, Stats, filename, platform};
-use bytes::Bytes;
+use crate::{Bottleneck, CancellationToken, Error, Limiter, Stats, filename, ftp, platform, sftp};
+use bytes::{Bytes, BytesMut};
 use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -13,9 +13,12 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncReadExt, ReadBuf};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
@@ -36,6 +39,10 @@ pub struct Request {
     pub sha256: Option<String>,
     pub max_conns: usize,
     pub proxy: Option<String>,
+    /// FTP/SFTP user and password.
+    pub login: Option<(String, String)>,
+    /// SSH host keys seen so far.
+    pub known_hosts: PathBuf,
     /// Spread connections over these local addresses (several network cards).
     pub local_addrs: Vec<IpAddr>,
     /// Throw partial data away when the remote file changed.
@@ -55,6 +62,8 @@ impl Request {
             sha256: None,
             max_conns: 128,
             proxy: None,
+            login: None,
+            known_hosts: std::env::temp_dir().join("capy_known_hosts"),
             local_addrs: vec![],
             restart: false,
             categorize: false,
@@ -287,10 +296,106 @@ fn reserve(req: &Request, p: &Probe) -> Result<(Reserved, Intervals), Error> {
     Ok((Reserved(path), Intervals::default()))
 }
 
+/// Where ranges come from.
+enum Source {
+    Http { urls: Vec<String>, final_url: String, clients: Vec<Client> },
+    Ftp(ftp::Server),
+    Sftp(sftp::Server),
+}
+
+enum Body {
+    Http(Response),
+    Read(Pin<Box<dyn AsyncRead + Send>>),
+}
+
+impl Body {
+    async fn chunk(&mut self) -> Result<Option<Bytes>, Error> {
+        match self {
+            Body::Http(r) => Ok(r.chunk().await?),
+            Body::Read(r) => {
+                let mut b = BytesMut::with_capacity(64 << 10);
+                let n = r.read_buf(&mut b).await.map_err(|e| Error::Remote(e.to_string()))?;
+                Ok((n > 0).then(|| b.freeze()))
+            }
+        }
+    }
+}
+
+/// A reader together with the session that must outlive it.
+pub(crate) struct Hold<H>(pub Pin<Box<dyn AsyncRead + Send>>, #[allow(dead_code)] pub H);
+// `H` is only kept alive, never pinned or touched.
+impl<H> Unpin for Hold<H> {}
+impl<H> AsyncRead for Hold<H> {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, b: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        self.0.as_mut().poll_read(cx, b)
+    }
+}
+
+/// Size and date of something that is not HTTP, with the same retries HTTP gets.
+async fn stat<F: Future<Output = Result<(u64, Option<String>), Error>>>(
+    f: impl Fn() -> F,
+    url: &url::Url,
+    cancel: &CancellationToken,
+) -> Result<Probe, Error> {
+    let mut n = 0;
+    let (total, modified) = loop {
+        let r = tokio::select! { _ = cancel.cancelled() => return Err(Error::Paused), r = f() => r };
+        n += 1;
+        match r {
+            Err(Error::Remote(_) | Error::Stalled | Error::Throttled { .. }) if n < 4 => {
+                sleep(Duration::from_secs(1 << n)).await
+            }
+            r => break r?,
+        }
+    };
+    Ok(Probe {
+        remote: Remote { total: Some(total), ranges: true, etag: None, modified },
+        name: filename::choose(None, url.as_str(), None),
+        final_url: url.to_string(),
+        mime: None,
+        resp: None,
+    })
+}
+
+/// Probe any link for the "add" dialog.
+pub async fn probe_any(req: &Request) -> Result<Probe, Error> {
+    let url = url::Url::parse(&req.urls[0]).map_err(|e| Error::Other(e.to_string()))?;
+    let c = CancellationToken::new();
+    match url.scheme() {
+        "ftp" | "ftps" => {
+            let s = ftp::Server::new(&url, &req.login)?;
+            stat(|| s.stat(), &url, &c).await
+        }
+        "sftp" => {
+            let s = sftp::Server::new(&url, &req.login, req.known_hosts.clone())?;
+            stat(|| s.stat(), &url, &c).await
+        }
+        _ => probe(&clients(req)?[0], url.as_str()).await,
+    }
+}
+
 pub async fn download(req: &Request, st: &Arc<Stats>, cancel: &CancellationToken) -> Result<PathBuf, Error> {
-    let clients = clients(req)?;
     let url = req.urls.first().ok_or_else(|| Error::Other("no URL".into()))?;
-    let mut p = probe_retry(&clients[0], url, cancel).await?;
+    let parsed = url::Url::parse(url).map_err(|e| Error::Other(e.to_string()))?;
+    // Servers of these kinds rarely allow more sessions than this.
+    let few = req.max_conns.clamp(1, 8);
+    let (source, mut p, max) = match parsed.scheme() {
+        "ftp" | "ftps" => {
+            let s = ftp::Server::new(&parsed, &req.login)?;
+            let p = stat(|| s.stat(), &parsed, cancel).await?;
+            (Source::Ftp(s), p, few)
+        }
+        "sftp" => {
+            let s = sftp::Server::new(&parsed, &req.login, req.known_hosts.clone())?;
+            let p = stat(|| s.stat(), &parsed, cancel).await?;
+            (Source::Sftp(s), p, few)
+        }
+        _ => {
+            let clients = clients(req)?;
+            let p = probe_retry(&clients[0], url, cancel).await?;
+            (Source::Http { urls: req.urls.clone(), final_url: p.final_url.clone(), clients }, p, req.max_conns.max(1))
+        }
+    };
     let (target, done) = reserve(req, &p)?;
     let path = target.0.clone();
     st.total.store(p.remote.total.unwrap_or(0), Relaxed);
@@ -305,9 +410,12 @@ pub async fn download(req: &Request, st: &Arc<Stats>, cancel: &CancellationToken
     let _awake = platform::KeepAwake::new();
     let part = filename::part_path(&path);
     let resp = p.resp.take();
-    match p.remote.total {
-        Some(total) if p.remote.ranges => ranged(req, clients, &p, resp, &path, total, done, st, cancel).await?,
-        _ => single(req, &clients[0], &p, resp, &part, st, cancel).await?,
+    match (p.remote.total, source) {
+        (Some(total), source) if p.remote.ranges => {
+            ranged(req, source, max, &p, resp, &path, total, done, st, cancel).await?
+        }
+        (_, Source::Http { clients, .. }) => single(req, &clients[0], &p, resp, &part, st, cancel).await?,
+        _ => unreachable!("FTP and SFTP always report ranges"),
     }
     let hash_ok = match &req.sha256 {
         Some(want) => verify(&part, want).await,
@@ -395,7 +503,7 @@ impl Drop for Sink<'_> {
     }
 }
 
-async fn next_chunk(r: &mut Response, cancel: &CancellationToken) -> Result<Option<Bytes>, Error> {
+async fn next_chunk(r: &mut Body, cancel: &CancellationToken) -> Result<Option<Bytes>, Error> {
     tokio::select! {
         biased;
         _ = cancel.cancelled() => Err(Error::Paused),
@@ -418,11 +526,11 @@ async fn single(
     loop {
         let run = async {
             let mut r = match resp.take() {
-                Some(r) => r,
+                Some(r) => Body::Http(r),
                 None => {
                     let r = timeout(HEADER_TIMEOUT, client.get(&req.urls[0]).send()).await.map_err(|_| Error::Stalled)??;
                     check_status(&r)?;
-                    r
+                    Body::Http(r)
                 }
             };
             let disk = Disk::open(part, None, Intervals::default(), 4)?;
@@ -474,9 +582,7 @@ async fn single(
 }
 
 struct Ctx {
-    urls: Vec<String>,
-    final_url: String,
-    clients: Vec<Client>,
+    source: Source,
     remote: Remote,
     total: u64,
     plan: Mutex<Plan>,
@@ -499,7 +605,8 @@ struct Ctx {
 #[allow(clippy::too_many_arguments)]
 async fn ranged(
     req: &Request,
-    clients: Vec<Client>,
+    source: Source,
+    max: usize,
     p: &Probe,
     resp: Option<Response>,
     path: &Path,
@@ -508,7 +615,6 @@ async fn ranged(
     st: &Arc<Stats>,
     cancel: &CancellationToken,
 ) -> Result<(), Error> {
-    let max = req.max_conns.max(1);
     let journal = filename::journal_path(path);
     let save = {
         let remote = p.remote.clone();
@@ -518,9 +624,7 @@ async fn ranged(
     let disk = Disk::open(&filename::part_path(path), Some(total), done.clone(), max)?;
     save(done.clone())?;
     let ctx = Arc::new(Ctx {
-        urls: req.urls.clone(),
-        final_url: p.final_url.clone(),
-        clients,
+        source,
         remote: p.remote.clone(),
         total,
         plan: Mutex::new(Plan::new(&missing)),
@@ -605,6 +709,40 @@ impl Ctx {
     fn fail(&self, e: Error) {
         self.fatal.lock().unwrap().get_or_insert(e);
         self.stop.store(true, Relaxed);
+    }
+
+    /// Open the range `pos..end`; `n` rotates mirrors, network cards and the redirect target.
+    async fn open(&self, n: usize, pos: u64, end: u64) -> Result<Body, Error> {
+        let (urls, final_url, clients) = match &self.source {
+            Source::Ftp(s) => return Ok(Body::Read(s.open(pos).await?)),
+            Source::Sftp(s) => return Ok(Body::Read(s.open(pos).await?)),
+            Source::Http { urls, final_url, clients } => (urls, final_url, clients),
+        };
+        let i = n % urls.len();
+        // Skip the redirect hop, but fall back to the original link in case the target expired.
+        let url = if i == 0 && (n / urls.len()).is_multiple_of(2) { final_url } else { &urls[i] };
+        let r = get(&clients[n % clients.len()], url, format!("bytes={pos}-{}", end - 1)).await?;
+        match (r.status(), content_range(r.headers())) {
+            (StatusCode::PARTIAL_CONTENT, Some((s, _, Some(t)))) => {
+                if t != self.total {
+                    return Err(if i == 0 { Error::RemoteChanged } else { Error::BadRange });
+                }
+                if s != pos {
+                    return Err(Error::BadRange);
+                }
+            }
+            _ => return Err(Error::BadRange),
+        }
+        // Mirrors have their own validators; only compare like with like.
+        if i == 0 {
+            let etag = text(r.headers(), header::ETAG).filter(|e| !e.starts_with("W/"));
+            let modified = text(r.headers(), header::LAST_MODIFIED);
+            let now = Remote { total: Some(self.total), ranges: true, etag, modified };
+            if !self.remote.same_file(&now) {
+                return Err(Error::RemoteChanged);
+            }
+        }
+        Ok(Body::Http(r))
     }
 
     fn halted(&self) -> bool {
@@ -699,6 +837,10 @@ async fn worker(ctx: Arc<Ctx>, id: usize, mut seg: usize, mut resp: Option<Respo
                         *ctx.throttled.lock().unwrap() = Some(Instant::now() + d);
                         d
                     }
+                    Error::Remote(_) => {
+                        *ctx.throttled.lock().unwrap() = Some(Instant::now());
+                        Duration::from_secs(1)
+                    }
                     // The server stopped honouring ranges or refused a socket: too many of us.
                     Error::BadRange => {
                         *ctx.throttled.lock().unwrap() = Some(Instant::now());
@@ -742,38 +884,11 @@ async fn fetch(ctx: &Ctx, n: usize, seg: usize, resp: Option<Response>) -> Resul
         return Ok(());
     }
     let mut r = match resp {
-        Some(r) => r,
-        None => {
-            let i = n % ctx.urls.len();
-            // Skip the redirect hop, but fall back to the original link in case the target expired.
-            let url = if i == 0 && (n / ctx.urls.len()).is_multiple_of(2) { &ctx.final_url } else { &ctx.urls[i] };
-            let client = &ctx.clients[n % ctx.clients.len()];
-            let r = tokio::select! {
-                _ = ctx.cancel.cancelled() => return Err(Error::Paused),
-                r = get(client, url, format!("bytes={pos}-{}", end - 1)) => r?,
-            };
-            match (r.status(), content_range(r.headers())) {
-                (StatusCode::PARTIAL_CONTENT, Some((s, _, Some(t)))) => {
-                    if t != ctx.total {
-                        return Err(if i == 0 { Error::RemoteChanged } else { Error::BadRange });
-                    }
-                    if s != pos {
-                        return Err(Error::BadRange);
-                    }
-                }
-                _ => return Err(Error::BadRange),
-            }
-            // Mirrors have their own validators; only compare like with like.
-            if i == 0 {
-                let etag = text(r.headers(), header::ETAG).filter(|e| !e.starts_with("W/"));
-                let modified = text(r.headers(), header::LAST_MODIFIED);
-                let now = Remote { total: Some(ctx.total), ranges: true, etag, modified };
-                if !ctx.remote.same_file(&now) {
-                    return Err(Error::RemoteChanged);
-                }
-            }
-            r
-        }
+        Some(r) => Body::Http(r),
+        None => tokio::select! {
+            _ = ctx.cancel.cancelled() => return Err(Error::Paused),
+            r = ctx.open(n, pos, end) => r?,
+        },
     };
     let mut sink = Sink { disk: &ctx.disk, buf: None, waited: &ctx.waited };
     let (mut t0, mut got) = (Instant::now(), 0u64);

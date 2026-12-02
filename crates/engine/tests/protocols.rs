@@ -1,0 +1,424 @@
+//! HLS, FTP, SFTP, Metalink and BitTorrent against servers running inside the test.
+#[path = "../examples/testserver.rs"]
+#[allow(dead_code)]
+mod server;
+
+use aes::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
+use capy_engine::queue::{Add, Item, Manager, Status};
+use capy_engine::tools::Tools;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, atomic::AtomicUsize, atomic::Ordering::SeqCst};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpListener;
+
+struct Env {
+    dir: PathBuf,
+    m: Arc<Manager>,
+}
+
+impl Env {
+    fn new(n: &str) -> Env {
+        let dir = std::env::temp_dir().join(format!("capy-proto-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("dl")).unwrap();
+        let m = Manager::open(&dir.join("capy.db"), |_| {}).unwrap();
+        let mut s = m.settings();
+        (s.dir, s.categorize) = (dir.join("dl"), false);
+        m.set_settings(s).unwrap();
+        Env { dir, m }
+    }
+
+    async fn finish(&self, id: i64) -> Item {
+        for _ in 0..600 {
+            let i = self.m.item(id).unwrap();
+            if matches!(i.status, Status::Done | Status::Error) {
+                return i;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("timed out: {:?}", self.m.item(id));
+    }
+
+    async fn get(&self, url: String) -> Item {
+        let id = self.m.add(Add { url, ..Add::default() }).unwrap();
+        self.finish(id).await
+    }
+}
+
+impl Drop for Env {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn data(n: usize) -> Vec<u8> {
+    let mut v = vec![0; n];
+    server::fill(0, &mut v);
+    v
+}
+
+fn same(p: &Path, want: &[u8]) {
+    let got = std::fs::read(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    assert_eq!(got.len(), want.len(), "{}", p.display());
+    assert!(got == want, "content differs at {:?}", got.iter().zip(want).position(|(a, b)| a != b));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hls_master_aes_and_resume() {
+    let e = Env::new("hls");
+    let (port, st) = server::start(0, HashMap::new()).await;
+    let put = |p: &str, b: Vec<u8>| st.files.lock().unwrap().insert(p.into(), b);
+    let plain = data(3_000_000);
+    let key = [7u8; 16];
+    put("/k/key", key.to_vec());
+    let mut list = String::from("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-KEY:METHOD=AES-128,URI=\"/k/key\"\n");
+    for (i, c) in plain.chunks(100_000).enumerate() {
+        let iv = (100 + i as u128).to_be_bytes();
+        let enc = cbc::Encryptor::<aes::Aes128>::new(&key.into(), &iv.into()).encrypt_padded_vec::<Pkcs7>(c);
+        put(&format!("/hi/s{i}.ts"), enc);
+        list += &format!("#EXTINF:4,\ns{i}.ts\n");
+    }
+    put("/hi/p.m3u8", (list + "#EXT-X-ENDLIST\n").into_bytes());
+    put("/lo/p.m3u8", b"#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\ns.ts\n#EXT-X-ENDLIST\n".to_vec());
+    put("/lo/s.ts", data(5000));
+    put(
+        "/film.m3u8",
+        b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360\nlo/p.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=1920x1080\nhi/p.m3u8\n".to_vec(),
+    );
+    let base = format!("http://127.0.0.1:{port}");
+    let i = e.get(format!("{base}/film.m3u8")).await;
+    assert_eq!(i.status, Status::Done, "{i:?}");
+    same(&i.path().unwrap(), &plain);
+    assert_eq!(i.name.as_deref(), Some("film.ts"));
+
+    // Quality choice.
+    let id = e.m.add(Add { url: format!("{base}/film.m3u8"), format: "480".into(), ..Add::default() }).unwrap();
+    let i = e.finish(id).await;
+    same(&i.path().unwrap(), &data(5000));
+    assert_eq!(i.name.as_deref(), Some("film (1).ts"));
+
+    // Interrupted in the middle: the second run only fetches the rest.
+    st.opts.lock().unwrap().insert("latency".into(), "400".into());
+    let id = e.m.add(Add { url: format!("{base}/hi/p.m3u8"), ..Add::default() }).unwrap();
+    for _ in 0..200 {
+        if e.m.live().iter().any(|l| l.done >= 1_000_000) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    e.m.pause(id);
+    for _ in 0..100 {
+        if e.m.item(id).unwrap().status == Status::Paused {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(e.m.item(id).unwrap().status, Status::Paused);
+    st.opts.lock().unwrap().remove("latency");
+    let before = st.requests.load(SeqCst);
+    e.m.resume(id, false);
+    let i = e.finish(id).await;
+    same(&i.path().unwrap(), &plain);
+    let again = st.requests.load(SeqCst) - before;
+    assert!(again < 30, "nothing was resumed: {again} requests");
+    let left: Vec<_> = std::fs::read_dir(e.dir.join("dl")).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left.len(), 3, "{left:?}");
+}
+
+/// Just enough FTP: USER PASS TYPE SIZE MDTM EPSV PASV REST RETR.
+async fn ftp_server(body: Vec<u8>, peak: Arc<AtomicUsize>) -> u16 {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let body = Arc::new(body);
+    let open = Arc::new(AtomicUsize::new(0));
+    tokio::spawn(async move {
+        while let Ok((s, _)) = l.accept().await {
+            let (body, open, peak) = (body.clone(), open.clone(), peak.clone());
+            tokio::spawn(async move {
+                let n = open.fetch_add(1, SeqCst) + 1;
+                peak.fetch_max(n, SeqCst);
+                let (r, mut w) = s.into_split();
+                let mut r = BufReader::new(r).lines();
+                let (mut data, mut rest, mut user) = (None::<TcpListener>, 0usize, String::new());
+                let mut reply = "220 hi\r\n".to_string();
+                while w.write_all(reply.as_bytes()).await.is_ok() {
+                    let Ok(Some(line)) = r.next_line().await else { break };
+                    let (cmd, arg) = line.split_once(' ').unwrap_or((&line, ""));
+                    reply = match cmd.to_uppercase().as_str() {
+                        "USER" => {
+                            user = arg.into();
+                            "331 pw\r\n".into()
+                        }
+                        "PASS" if user == "me" && arg == "p@ss" => "230 ok\r\n".into(),
+                        "PASS" => "530 no\r\n".into(),
+                        "SIZE" => format!("213 {}\r\n", body.len()),
+                        "MDTM" => "213 20260102030405\r\n".into(),
+                        "REST" => {
+                            rest = arg.parse().unwrap();
+                            "350 ok\r\n".into()
+                        }
+                        "PASV" => {
+                            let d = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                            let p = d.local_addr().unwrap().port();
+                            data = Some(d);
+                            format!("227 ok (127,0,0,1,{},{})\r\n", p >> 8, p & 255)
+                        }
+                        "RETR" => {
+                            let _ = w.write_all(b"150 go\r\n").await;
+                            let (mut d, _) = data.take().unwrap().accept().await.unwrap();
+                            for c in body[rest..].chunks(16 << 10) {
+                                if d.write_all(c).await.is_err() {
+                                    break;
+                                }
+                                tokio::time::sleep(Duration::from_millis(4)).await;
+                            }
+                            drop(d);
+                            rest = 0;
+                            "226 done\r\n".into()
+                        }
+                        _ => "200 ok\r\n".into(),
+                    };
+                }
+                open.fetch_sub(1, SeqCst);
+            });
+        }
+    });
+    port
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ftp_segmented() {
+    let e = Env::new("ftp");
+    let (body, peak) = (data(12_000_000), Arc::new(AtomicUsize::new(0)));
+    let port = ftp_server(body.clone(), peak.clone()).await;
+    let i = e.get(format!("ftp://me:p%40ss@127.0.0.1:{port}/dir/a%20b.bin")).await;
+    assert_eq!(i.status, Status::Done, "{i:?}");
+    assert_eq!(i.name.as_deref(), Some("a b.bin"));
+    same(&i.path().unwrap(), &body);
+    assert!(!i.url.contains("p%40ss"), "password kept in the link");
+    assert!(peak.load(SeqCst) >= 4, "only {} connections", peak.load(SeqCst));
+    let i = e.get(format!("ftp://me:wrong@127.0.0.1:{port}/x")).await;
+    assert_eq!(i.status, Status::Error);
+}
+
+struct Ssh(HashMap<russh::ChannelId, russh::Channel<russh::server::Msg>>, Arc<Vec<u8>>);
+impl russh::server::Handler for Ssh {
+    type Error = russh::Error;
+    async fn auth_password(&mut self, user: &str, pass: &str) -> Result<russh::server::Auth, russh::Error> {
+        Ok(if (user, pass) == ("me", "p@ss") { russh::server::Auth::Accept } else { russh::server::Auth::reject() })
+    }
+    async fn channel_open_session(
+        &mut self,
+        c: russh::Channel<russh::server::Msg>,
+        reply: russh::server::ChannelOpenHandle,
+        _: &mut russh::server::Session,
+    ) -> Result<(), russh::Error> {
+        self.0.insert(c.id(), c);
+        reply.accept().await;
+        Ok(())
+    }
+    async fn subsystem_request(
+        &mut self,
+        id: russh::ChannelId,
+        _: &str,
+        s: &mut russh::server::Session,
+    ) -> Result<(), russh::Error> {
+        s.channel_success(id)?;
+        let c = self.0.remove(&id).unwrap();
+        russh_sftp::server::run(c.into_stream(), Sftp(self.1.clone())).await;
+        Ok(())
+    }
+}
+
+struct Sftp(Arc<Vec<u8>>);
+impl Sftp {
+    fn attrs(&self, id: u32) -> russh_sftp::protocol::Attrs {
+        let mut attrs = russh_sftp::protocol::FileAttributes::empty();
+        (attrs.size, attrs.mtime, attrs.atime) = (Some(self.0.len() as u64), Some(1_700_000_000), Some(1_700_000_000));
+        russh_sftp::protocol::Attrs { id, attrs }
+    }
+}
+impl russh_sftp::server::Handler for Sftp {
+    type Error = russh_sftp::protocol::StatusCode;
+    fn unimplemented(&self) -> Self::Error {
+        russh_sftp::protocol::StatusCode::OpUnsupported
+    }
+    async fn open(
+        &mut self,
+        id: u32,
+        path: russh_sftp::protocol::SftpString,
+        _: russh_sftp::protocol::OpenFlags,
+        _: russh_sftp::protocol::FileAttributes,
+    ) -> Result<russh_sftp::protocol::Handle, Self::Error> {
+        Ok(russh_sftp::protocol::Handle { id, handle: path.into() })
+    }
+    async fn close(
+        &mut self,
+        id: u32,
+        _: russh_sftp::protocol::SftpHandle,
+    ) -> Result<russh_sftp::protocol::Status, Self::Error> {
+        Ok(russh_sftp::protocol::Status {
+            id,
+            status_code: russh_sftp::protocol::StatusCode::Ok,
+            error_message: String::new(),
+            language_tag: String::new(),
+        })
+    }
+    async fn read(
+        &mut self,
+        id: u32,
+        _: russh_sftp::protocol::SftpHandle,
+        off: u64,
+        len: u32,
+    ) -> Result<russh_sftp::protocol::Data, Self::Error> {
+        let off = off as usize;
+        if off >= self.0.len() {
+            return Err(russh_sftp::protocol::StatusCode::Eof);
+        }
+        let end = (off + len as usize).min(self.0.len());
+        Ok(russh_sftp::protocol::Data { id, data: self.0[off..end].to_vec() })
+    }
+    async fn stat(
+        &mut self,
+        id: u32,
+        _: russh_sftp::protocol::SftpString,
+    ) -> Result<russh_sftp::protocol::Attrs, Self::Error> {
+        Ok(self.attrs(id))
+    }
+    async fn fstat(
+        &mut self,
+        id: u32,
+        _: russh_sftp::protocol::SftpHandle,
+    ) -> Result<russh_sftp::protocol::Attrs, Self::Error> {
+        Ok(self.attrs(id))
+    }
+}
+
+async fn ssh_server(port: u16, body: Arc<Vec<u8>>) -> (u16, tokio::task::JoinHandle<()>) {
+    let key = russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
+    let cfg = Arc::new(russh::server::Config {
+        keys: vec![key],
+        auth_rejection_time: Duration::from_millis(10),
+        ..Default::default()
+    });
+    let l = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let h = tokio::spawn(async move {
+        while let Ok((s, _)) = l.accept().await {
+            let (cfg, body) = (cfg.clone(), body.clone());
+            tokio::spawn(async move {
+                if let Ok(r) = russh::server::run_stream(cfg, s, Ssh(HashMap::new(), body)).await {
+                    let _ = r.await;
+                }
+            });
+        }
+    });
+    (port, h)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sftp_segmented_and_host_key_pinned() {
+    let e = Env::new("sftp");
+    let body = Arc::new(data(8_000_000));
+    let (port, h) = ssh_server(0, body.clone()).await;
+    let url = format!("sftp://me:p%40ss@127.0.0.1:{port}/a.bin");
+    let i = e.get(url.clone()).await;
+    assert_eq!(i.status, Status::Done, "{i:?}");
+    same(&i.path().unwrap(), &body);
+    let i = e.get(format!("sftp://me:bad@127.0.0.1:{port}/b.bin")).await;
+    assert_eq!(i.status, Status::Error);
+    // Same address, different key: refuse, do not send the password.
+    h.abort();
+    let _ = h.await;
+    let (_, _h) = ssh_server(port, body).await;
+    let i = e.get(url).await;
+    assert!(i.error.as_deref().unwrap_or("").contains("host key"), "{i:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn metalink_expands_and_verifies() {
+    let e = Env::new("meta");
+    let (port, st) = server::start(0, HashMap::from([("size".into(), "3000000".into())])).await;
+    let sha = capy_engine::tools::sha256_hex(&data(3_000_000));
+    let u = |p: &str| format!("http://127.0.0.1:{port}/{p}");
+    let xml = format!(
+        r#"<metalink xmlns="urn:ietf:params:xml:ns:metalink"><file name="one.bin"><hash type="sha-256">{sha}</hash><url>{}</url><url>{}</url></file>
+        <file name="two.bin"><hash type="sha-256">{}</hash><url>{}</url></file></metalink>"#,
+        u("m1"), u("m2"), "0".repeat(64), u("m3"),
+    );
+    st.files.lock().unwrap().insert("/x.meta4".into(), xml.into_bytes());
+    let i = e.get(u("x.meta4")).await;
+    assert_eq!(i.status, Status::Done, "{i:?}");
+    same(&e.dir.join("dl/one.bin"), &data(3_000_000));
+    let two = e.m.items().into_iter().find(|i| i.url.ends_with("/m3")).unwrap().id;
+    let two = e.finish(two).await;
+    assert!(two.error.as_deref().unwrap_or("").contains("checksum"), "{two:?}");
+    assert!(!e.dir.join("dl/two.bin").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn torrent_from_a_local_seeder() {
+    use librqbit::{AddTorrent, AddTorrentOptions, CreateTorrentOptions, ListenerOptions, Session, SessionOptions};
+    let e = Env::new("bt");
+    let src = e.dir.join("seed/pack");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("a.bin"), data(6_000_000)).unwrap();
+    std::fs::write(src.join("b.bin"), data(500_000)).unwrap();
+    let opts = SessionOptions {
+        dht: None,
+        listen: Some(ListenerOptions { listen_addr: ([127, 0, 0, 1], 0).into(), ..Default::default() }),
+        disable_local_service_discovery: true,
+        ..Default::default()
+    };
+    let seeder = Session::new_with_opts(e.dir.join("seed"), opts).await.unwrap();
+    let (port, st) = server::start(0, HashMap::new()).await;
+    // A tracker that always answers with our seeder.
+    let sp = seeder.listen_addr().unwrap().port();
+    let mut answer = b"d8:intervali5e5:peers6:\x7f\x00\x00\x01".to_vec();
+    answer.extend([(sp >> 8) as u8, sp as u8, b'e']);
+    st.files.lock().unwrap().insert("/announce".into(), answer);
+    let t = librqbit::create_torrent(
+        &src,
+        CreateTorrentOptions { trackers: vec![format!("http://127.0.0.1:{port}/announce")], piece_length: Some(65536), ..Default::default() },
+        &librqbit::spawn_utils::BlockingSpawner::new(4),
+    )
+    .await
+    .unwrap();
+    let bytes = t.as_bytes().unwrap();
+    st.files.lock().unwrap().insert("/pack.torrent".into(), bytes.to_vec());
+    let o = AddTorrentOptions { overwrite: true, output_folder: Some(src.to_string_lossy().into_owned()), ..Default::default() };
+    seeder.add_torrent(AddTorrent::from_bytes(bytes), Some(o)).await.unwrap();
+
+    let url = format!("http://127.0.0.1:{port}/pack.torrent");
+    let (name, files) = e.m.torrents.list(&url).await.unwrap();
+    assert_eq!((name.as_str(), files.len()), ("pack", 2));
+    let a = files.iter().find(|f| f.name.ends_with("a.bin")).unwrap().index;
+    let id = e.m.add(Add { url, files: Some(vec![a]), ..Add::default() }).unwrap();
+    let i = e.finish(id).await;
+    assert_eq!(i.status, Status::Done, "{i:?}");
+    same(&e.dir.join("dl/pack/a.bin"), &data(6_000_000));
+    assert!(std::fs::metadata(e.dir.join("dl/pack/b.bin")).map_or(0, |m| m.len()) < 500_000 || !e.dir.join("dl/pack/b.bin").exists()
+        || std::fs::read(e.dir.join("dl/pack/b.bin")).unwrap() != data(500_000), "unselected file was downloaded");
+}
+
+/// yt-dlp and ffmpeg are optional: without them the item says what is missing instead of failing oddly.
+#[tokio::test(flavor = "multi_thread")]
+async fn missing_tools_are_named() {
+    let e = Env::new("tools");
+    let t = Tools { dir: e.dir.join("tools") };
+    if t.ytdlp().is_err() {
+        let i = e.get("https://www.youtube.com/watch?v=x".into()).await;
+        assert_eq!(i.need.as_deref(), Some("yt-dlp"), "{i:?}");
+    }
+    let (port, st) = server::start(0, HashMap::new()).await;
+    st.files.lock().unwrap().insert(
+        "/v.m3u8".into(),
+        b"#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"x\",DEFAULT=YES,URI=\"a.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO=\"a\"\nv2.m3u8\n".to_vec(),
+    );
+    if t.ffmpeg().is_err() {
+        let i = e.get(format!("http://127.0.0.1:{port}/v.m3u8")).await;
+        assert_eq!(i.need.as_deref(), Some("ffmpeg"), "{i:?}");
+    }
+}

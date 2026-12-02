@@ -1,6 +1,9 @@
 //! The download list: what runs, what waits, what happens when one ends.
 use crate::store::Store;
-use crate::{Bottleneck, CancellationToken, Error, Limiter, Stats, filename, http};
+use crate::link::{self, Kind};
+use crate::tools::Tools;
+use crate::torrent::Torrents;
+use crate::{Bottleneck, CancellationToken, Error, Limiter, Stats, filename, hls, http, metalink, site};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -9,6 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const AUTO_RETRIES: u32 = 10;
+/// Pseudo header: user and password from the link, stored with the same encryption as cookies.
+const LOGIN: &str = "x-capy-login";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -32,6 +37,14 @@ impl Status {
 pub struct Item {
     pub id: i64,
     pub url: String,
+    pub kind: Kind,
+    /// "", "audio" or a maximum height.
+    pub format: String,
+    pub subs: bool,
+    /// Torrent: chosen file indices.
+    pub files: Option<Vec<usize>>,
+    /// A missing helper the user can install.
+    pub need: Option<String>,
     pub mirrors: Vec<String>,
     pub dir: PathBuf,
     pub name: Option<String>,
@@ -66,6 +79,8 @@ pub struct Settings {
     /// Bytes per second, 0 = unlimited.
     pub limit: u64,
     pub proxy: String,
+    /// Upload this many times the download size, then stop seeding.
+    pub seed_ratio: f64,
     pub lang: String,
     pub theme: String,
     pub notify: bool,
@@ -81,6 +96,7 @@ impl Default for Settings {
             max_conns: 128,
             limit: 0,
             proxy: String::new(),
+            seed_ratio: 1.0,
             lang: "vi".into(),
             theme: "system".into(),
             notify: true,
@@ -93,6 +109,11 @@ impl Default for Settings {
 #[serde(default)]
 pub struct Add {
     pub url: String,
+    /// Overrides what the link looks like.
+    pub kind: Option<Kind>,
+    pub format: String,
+    pub subs: bool,
+    pub files: Option<Vec<usize>>,
     pub mirrors: Vec<String>,
     pub dir: Option<PathBuf>,
     pub name: Option<String>,
@@ -145,6 +166,9 @@ pub struct Manager {
     idle: tokio::sync::Notify,
     /// Callers include UI threads, which have no runtime of their own.
     rt: tokio::runtime::Handle,
+    pub torrents: Torrents,
+    pub tools: Tools,
+    known_hosts: PathBuf,
 }
 
 fn now() -> u64 {
@@ -173,6 +197,9 @@ impl Manager {
             notify: Box::new(notify),
             idle: tokio::sync::Notify::new(),
             rt: tokio::runtime::Handle::current(),
+            torrents: Torrents::default(),
+            tools: Tools { dir: db.with_file_name("tools") },
+            known_hosts: db.with_file_name("known_hosts"),
         }))
     }
 
@@ -221,25 +248,39 @@ impl Manager {
     }
 
     pub fn add(self: &Arc<Self>, a: Add) -> Result<i64, Error> {
-        for u in std::iter::once(&a.url).chain(&a.mirrors) {
-            match url::Url::parse(u.trim()) {
-                Ok(p) if matches!(p.scheme(), "http" | "https") => {}
-                _ => return Err(Error::Other(format!("unsupported link: {u}"))),
+        let l = link::parse(&a.url)?;
+        let mut mirrors = Vec::new();
+        for m in &a.mirrors {
+            match link::parse(m)? {
+                m if m.kind == Kind::Http => mirrors.push(m.url),
+                _ => return Err(Error::Other("mirrors must be web links".into())),
             }
+        }
+        // The choice is only between ways to read a web address.
+        let web = l.url.starts_with("http");
+        let kind = a.kind.filter(|k| web && !matches!(k, Kind::Ftp | Kind::Sftp)).unwrap_or(l.kind);
+        let mut headers = a.headers;
+        headers.retain(|(k, _)| k != LOGIN);
+        if let Some((u, p)) = &l.login {
+            headers.push((LOGIN.into(), format!("{u}\n{p}")));
         }
         let item = {
             let mut st = self.st.lock().unwrap();
             let item = Item {
                 id: st.next_id,
-                url: a.url.trim().into(),
-                mirrors: a.mirrors,
+                url: l.url,
+                kind,
+                format: a.format,
+                subs: a.subs,
+                files: a.files,
+                mirrors,
                 categorize: st.settings.categorize && a.dir.is_none(),
                 dir: a.dir.unwrap_or_else(|| st.settings.dir.clone()),
                 name: a.name.map(|n| filename::sanitize(&n)),
                 sha256: a.sha256.filter(|s| !s.is_empty()),
                 status: if a.paused { Status::Paused } else { Status::Queued },
                 created: now(),
-                headers: a.headers,
+                headers,
                 ..Item::default()
             };
             self.store.save(&item)?;
@@ -288,6 +329,7 @@ impl Manager {
             if matches!(i.status, Status::Paused | Status::Error) {
                 i.status = Status::Queued;
                 i.error = None;
+                i.need = None;
                 i.restart = restart;
                 i.changed = false;
             }
@@ -297,11 +339,18 @@ impl Manager {
 
     /// New address for the same file (expired link); keeps what is already on disk.
     pub fn set_url(self: &Arc<Self>, id: i64, url: &str) -> Result<(), Error> {
-        match url::Url::parse(url.trim()) {
-            Ok(p) if matches!(p.scheme(), "http" | "https") => {}
-            _ => return Err(Error::Other(format!("unsupported link: {url}"))),
-        }
-        self.edit(id, |i| i.url = url.trim().into());
+        let l = link::parse(url)?;
+        self.edit(id, |i| {
+            // A chosen reading (video page, HLS) survives; a different protocol does not.
+            if l.kind != Kind::Http || matches!(i.kind, Kind::Ftp | Kind::Sftp) {
+                i.kind = l.kind;
+            }
+            i.url = l.url;
+            if let Some((u, p)) = l.login {
+                i.headers.retain(|(k, _)| k != LOGIN);
+                i.headers.push((LOGIN.into(), format!("{u}\n{p}")));
+            }
+        });
         self.resume(id, false);
         Ok(())
     }
@@ -377,6 +426,17 @@ impl Manager {
         let mut req = http::Request::new(&item.url, &item.dir);
         req.urls.extend(item.mirrors.iter().cloned());
         req.headers = item.headers.clone();
+        req.known_hosts = self.known_hosts.clone();
+        if let Some(k) = req.headers.iter().position(|(k, _)| k == LOGIN) {
+            let (_, v) = req.headers.remove(k);
+            let (u, p) = v.split_once('\n').unwrap_or((&v, ""));
+            let login = (u.to_string(), p.to_string());
+            if matches!(item.kind, Kind::Ftp | Kind::Sftp) {
+                req.login = Some(login);
+            } else {
+                req.headers.push(("authorization".into(), link::basic(&login)));
+            }
+        }
         req.name = item.name.clone();
         req.sha256 = item.sha256.clone();
         req.restart = item.restart;
@@ -390,13 +450,14 @@ impl Manager {
             let before = stats.received.load(Relaxed);
             // Its own task, so a panic is one failed download rather than a stuck queue slot.
             let (r2, s2, c2) = (req.clone(), stats.clone(), cancel.clone());
-            let r = tokio::spawn(async move { http::download(&r2, &s2, &c2).await })
+            let (me, i2) = (self.clone(), item.clone());
+            let r = tokio::spawn(async move { me.transfer(&i2, &r2, &s2, &c2).await })
                 .await
                 .unwrap_or_else(|e| Err(Error::Other(e.to_string())));
             self.pin(&item, &stats, &mut req);
             let transient = matches!(
                 r,
-                Err(Error::Net(_) | Error::Stalled | Error::Truncated | Error::Throttled { .. } | Error::Status(500..))
+                Err(Error::Net(_) | Error::Remote(_) | Error::Stalled | Error::Truncated | Error::Throttled { .. } | Error::Status(500..))
             );
             if stats.received.load(Relaxed) > before {
                 tries = 0;
@@ -431,6 +492,9 @@ impl Manager {
                 Err(e) => {
                     i.status = Status::Error;
                     i.changed = matches!(e, Error::RemoteChanged);
+                    if let Error::NeedTool(t) = e {
+                        i.need = Some(t.into());
+                    }
                     i.error = Some(e.to_string());
                 }
             }
@@ -439,6 +503,46 @@ impl Manager {
             (self.notify)(Event::Finished { item: Box::new(item) });
         }
         self.pump();
+    }
+
+    async fn transfer(
+        self: &Arc<Self>,
+        item: &Item,
+        req: &http::Request,
+        st: &Arc<Stats>,
+        cancel: &CancellationToken,
+    ) -> Result<PathBuf, Error> {
+        match item.kind {
+            Kind::Http | Kind::Ftp | Kind::Sftp => http::download(req, st, cancel).await,
+            Kind::Hls => hls::download(req, &item.format, &self.tools, st, cancel).await,
+            Kind::Site => site::download(req, &item.format, item.subs, &self.tools, st, cancel).await,
+            Kind::Torrent => {
+                let ratio = self.settings().seed_ratio;
+                self.torrents.download(&item.url, &req.dir, &item.files, ratio, st, cancel).await
+            }
+            Kind::Metalink => {
+                let mut files = metalink::fetch(req).await?.into_iter();
+                let f = files.next().ok_or_else(|| Error::Other("empty metalink".into()))?;
+                let mut r = req.clone();
+                (r.urls, r.sha256) = (f.urls, f.sha256.or(r.sha256));
+                r.name = r.name.or(Some(f.name));
+                // The rest become entries of their own, once.
+                if item.name.is_none() && st.path.lock().unwrap().is_none() {
+                    for f in files {
+                        let mut urls = f.urls.into_iter();
+                        let _ = self.add(Add {
+                            url: urls.next().unwrap_or_default(),
+                            kind: Some(Kind::Http),
+                            mirrors: urls.collect(),
+                            name: Some(f.name),
+                            sha256: f.sha256,
+                            ..Add::default()
+                        });
+                    }
+                }
+                http::download(&r, st, cancel).await
+            }
+        }
     }
 
     /// Once the target path is known it is fixed, so every later attempt resumes the same file.
