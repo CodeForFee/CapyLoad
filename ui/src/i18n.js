@@ -1,5 +1,6 @@
 const vi = {
   all: 'Tất cả', running: 'Đang tải', queued: 'Đang chờ', paused: 'Tạm dừng', done: 'Hoàn tất', error: 'Lỗi',
+  uTo: 'Cập nhật {0}', uLoading: 'Đang tải {0}%', uInstalling: 'Đang cài…', uCheck: 'Kiểm tra cập nhật', uNone: 'Đã mới nhất', uOffline: 'Không kiểm tra được', uFailed: 'Cập nhật không thành công: {0}',
   eDenied: 'Máy chủ từ chối (HTTP {0}). Link có thể đã hết hạn, hãy đổi link.', eGone: 'Tệp không còn trên máy chủ (HTTP {0}).', eBusy: 'Máy chủ đang quá tải (HTTP {0}). Thử lại sau.', eHttp: 'Máy chủ báo lỗi HTTP {0}.', eNet: 'Mất kết nối mạng. Bấm để thử lại.', eSpace: 'Không đủ dung lượng ổ đĩa.', eSum: 'Tệp tải về không khớp mã SHA-256.', eDrm: 'Nội dung có DRM, không thể tải.',
   downloads: 'Tải xuống', types: 'Loại tệp', f_all: 'Tất cả', f_running: 'Đang tải', f_paused: 'Chưa xong', f_done: 'Hoàn tất', statusLabel: 'Trạng thái',
   itemsN: '{0} mục', minimize: 'Thu nhỏ', maximize: 'Phóng to', info: 'Thông tin', pickOne: 'Chọn một mục để xem thông tin.', searchShort: 'Tìm kiếm',
@@ -28,6 +29,7 @@ const vi = {
 };
 const en = {
   all: 'All', running: 'Downloading', queued: 'Waiting', paused: 'Paused', done: 'Finished', error: 'Failed',
+  uTo: 'Update {0}', uLoading: 'Downloading {0}%', uInstalling: 'Installing…', uCheck: 'Check for updates', uNone: 'Up to date', uOffline: 'Could not check', uFailed: 'The update did not work: {0}',
   eDenied: 'The server refused (HTTP {0}). The link may have expired; change it.', eGone: 'The file is no longer on the server (HTTP {0}).', eBusy: 'The server is busy (HTTP {0}). Try again later.', eHttp: 'The server answered HTTP {0}.', eNet: 'Connection lost. Click to retry.', eSpace: 'Not enough disk space.', eSum: 'The file does not match its SHA-256.', eDrm: 'Protected by DRM; cannot be downloaded.',
   downloads: 'Downloads', types: 'File type', f_all: 'All', f_running: 'Downloading', f_paused: 'Unfinished', f_done: 'Finished', statusLabel: 'Status',
   itemsN: '{0} items', minimize: 'Minimize', maximize: 'Zoom', info: 'Info', pickOne: 'Select an item to see its details.', searchShort: 'Search',

@@ -1,14 +1,14 @@
 <script>
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { flip } from 'svelte/animate';
-  import { cubicOut } from 'svelte/easing';
   import { fade, slide } from 'svelte/transition';
   import { app, boot, isLink, nameOf, run, t, toast, typeOf } from './state.svelte.js';
-  import { ms, pop, unfold } from './motion.js';
+  import { dockIn, ms, pop, unfold } from './motion.js';
   import Icon from './Icon.svelte';
   import Row from './Row.svelte';
   import Capy from './Capy.svelte';
   import Dock from './Dock.svelte';
+  import Update from './Update.svelte';
   import Detail from './Detail.svelte';
   import AddDialog from './AddDialog.svelte';
   import SettingsDialog from './SettingsDialog.svelte';
@@ -155,6 +155,7 @@
     {/each}
   </div>
   <span class="gap" data-tauri-drag-region></span>
+  <Update />
   <label class="find"><Icon name="search" size={15} /><input id="q" type="search" aria-label={t('search')} placeholder={t('searchShort')} bind:value={app.query} /></label>
   <button class="icon" disabled={!canPause && !canResume} title={runLabel} aria-label={runLabel} onclick={() => (canPause ? pause(scope) : resume(scope))}>{#key canPause}<span class="swap"><Icon name={canPause ? 'pause' : 'play'} /></span>{/key}</button>
   {#if picked.length}<span transition:slide={{ axis: 'x', duration: ms(160) }}><button class="icon" title="{t('remove')} (Delete)" aria-label={t('remove')} onclick={askRemove}><Icon name="trash" /></button></span>{/if}
@@ -187,7 +188,7 @@
   <Dock onadd={openAdd} />
   </div>
   {#if inspector}
-    <div class="side" transition:slide={{ axis: 'x', duration: ms(300), easing: cubicOut }}>
+    <div class="side" transition:dockIn>
       <Detail item={one} live={one ? app.live[one.id] : null} ontoggle={() => toggle(one)} onopen={() => open(one)} onreveal={() => reveal(one)} oncopy={() => copy(one)} onclose={() => (inspector = false)} />
     </div>
   {/if}
@@ -226,7 +227,7 @@
   .win { color: var(--dim); }
   .swap { display: grid; animation: swap 0.22s ease-out; }
   @keyframes swap { from { scale: 0.5; opacity: 0; } }
-  main { display: flex; min-height: 0; height: calc(100% - 56px); }
+  main { overflow: hidden; display: flex; min-height: 0; height: calc(100% - 56px); }
   .stage { position: relative; flex: 1; min-width: 0; }
   .list { height: 100%; overflow-y: auto; padding: 4px 16px 92px; }
   .list::-webkit-scrollbar-thumb { background-color: transparent; }
@@ -234,8 +235,8 @@
   .col { max-width: 860px; margin: 0 auto; }
   .empty { display: grid; justify-items: center; gap: 5px; padding-top: 9vh; text-align: center; }
   .empty strong { font: 600 19px 'Segoe UI Variable Display', 'Segoe UI', sans-serif; color: var(--text); margin-top: 16px; }
-  /* A card of its own, clear of every edge; padding keeps its shadow inside the sliding box. */
-  .side { flex: none; overflow: hidden; padding: 2px 16px 18px 6px; margin-left: -6px; }
+  /* A card of its own. Never clipped: a cut shadow shows as a hard edge. */
+  .side { flex: none; padding: 2px 16px 18px 4px; }
   .veil { position: fixed; inset: 0; z-index: 9; }
   .menu { position: fixed; z-index: 10; min-width: 190px; padding: 6px; border-radius: 13px; background: var(--raise); box-shadow: var(--shadow); display: grid; transform-origin: top left; }
   .menu button { text-align: left; background: none; box-shadow: none; padding: 6px 11px; border-radius: 8px; transition: background 0.12s; }

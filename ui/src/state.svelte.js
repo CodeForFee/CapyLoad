@@ -4,7 +4,7 @@ import { langs } from './i18n.js';
 
 export const app = $state({
   ready: false, items: [], settings: {}, version: '', live: {}, hist: {},
-  filter: 'all', query: '', selected: [], dialog: null, toast: '',
+  filter: 'all', query: '', selected: [], dialog: null, toast: '', update: null,
 });
 
 export const t = (k, ...a) => {

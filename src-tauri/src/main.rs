@@ -2,6 +2,7 @@
 
 mod bridge;
 mod system;
+mod update;
 
 use capy_engine::queue::{Add, Event, Item, Live, Manager, Settings};
 use capy_engine::link::{self, Kind};
@@ -259,6 +260,8 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Pending::default())
         .invoke_handler(tauri::generate_handler![
             boot,
             probe,
@@ -267,6 +270,9 @@ fn main() {
             zip_list,
             net_check,
             net_fix,
+            update::update_check,
+            update::update_download,
+            update::update_install,
             add,
             pause,
             resume,

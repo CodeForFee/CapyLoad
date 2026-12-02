@@ -17,3 +17,9 @@ export function unfold(node, { duration = 260 } = {}) {
 export function pop(node, { duration = 170, y = 8 } = {}) {
   return { duration: ms(duration), easing: cubicOut, css: (t, u) => `opacity:${t};transform:translateY(${u * y}px) scale(${1 - u * 0.03})` };
 }
+
+/** Glide in from the right while the list makes room; moves the box instead of clipping it. */
+export function dockIn(node) {
+  const w = node.offsetWidth;
+  return { duration: ms(320), easing: cubicOut, css: (t, u) => `margin-right:${-w * u}px;opacity:${t}` };
+}

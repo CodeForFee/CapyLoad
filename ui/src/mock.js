@@ -24,6 +24,7 @@ const settings = {
 };
 const handlers = {
   net_check: () => null,
+  update_check: () => (location.search === '?update' ? { version: '0.3.0', notes: '' } : null),
   zip_list: () => [{ name: 'a/b.txt', size: 5 }],
   site_list: () => [{ url: 'https://y/1', title: 'Tập 1' }, { url: 'https://y/2', title: 'Tập 2' }],
   boot: () => ({ items, settings, version: '0.1.0' }),

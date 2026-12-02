@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CapyLoad",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "__MSG_description__",
   "default_locale": "en",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6YvLmID7WSqxN9pl2Qm+wmezv9YCWDVHmgCarEOXmrq4VLfJ9gzl4YRy8rlHz0fw6QdMTZjnnP30Ue3eIuCp+IhN+b+LvKTVTfRgYygMLFwq7cSPm8P/qwYTFTBrBmE4z4z5W7wQkxynsMwUnkrbW3xsdL5Ct9MAdkKDKr9//+2amMkseqc1ufSzZaqQPnHzZwA1H0GVtIgTxq8eVVIv+d8mNdNV/5rC1Yp4cg4Cy1kVQZ9EbtsPw3cWTad9UKOH+v4hWGJ2CbaP9ovPq+1GT3LkavwuIyBS22gytYxA/kYDeWijtZcAO+C1SMvr5okY3+yAnrYJZujUA6Sa2sRMCwIDAQAB",

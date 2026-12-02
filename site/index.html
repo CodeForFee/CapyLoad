@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CapyLoad: tải nhanh mà vẫn bình thản</title>
+<meta name="description" content="Trình quản lý tải miễn phí cho Windows. Cắt file ra tải nhiều đầu cùng lúc, nhớ chỗ khi rớt mạng, nằm im ở khay chỉ vài MB RAM.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="CapyLoad: tải nhanh mà vẫn bình thản">
+<meta property="og:image" content="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700;12..96,800&subset=vietnamese&display=swap">
+<style>
+:root { --paper: #fbfaf7; --ink: #1a1814; --dim: #6a665d; --amber: #b9650f; --sun: #f2b04e; --line: rgb(26 24 20 / .14); --sea: #c87a24; --deep: #a85a0c; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --paper: #161412; --ink: #f4f0e8; --dim: #a29b8e; --amber: #eba44a; --sun: #f2b04e; --line: rgb(244 240 232 / .16); --sea: #9c5713; --deep: #74400b; color-scheme: dark; } }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 18px/1.6 'Bricolage Grotesque', 'Segoe UI', sans-serif; padding-bottom: 150px; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 1.5px; text-decoration-color: var(--amber); }
+:focus-visible { outline: 3px solid var(--amber); outline-offset: 4px; border-radius: 4px; }
+.in { width: min(1120px, 100% - 48px); margin-inline: auto; }
+h1, h2 { font-weight: 800; letter-spacing: -.035em; line-height: .98; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(54px, 11.5vw, 168px); }
+h2 { font-size: clamp(36px, 5.6vw, 76px); }
+p { margin: 0; text-wrap: pretty; }
+.dim { color: var(--dim); }
+
+header { display: flex; align-items: center; gap: 12px; padding: 26px 0; font-weight: 700; font-size: 19px; }
+header img { width: 36px; height: 36px; }
+header a { margin-left: auto; font-weight: 500; font-size: 16px; }
+
+.hero { padding: clamp(40px, 9vh, 110px) 0 0; }
+.hero h1 em { font-style: normal; display: block; padding-left: .62em; color: var(--amber); }
+.lead { display: grid; grid-template-columns: 1fr auto; gap: 24px 60px; align-items: end; margin-top: clamp(30px, 5vh, 56px); }
+.lead p { max-width: 34em; font-size: clamp(18px, 1.7vw, 22px); line-height: 1.5; }
+.get { display: inline-flex; align-items: baseline; gap: 14px; background: var(--ink); color: var(--paper); text-decoration: none; padding: 17px 28px 19px; border-radius: 16px; font-weight: 700; font-size: 20px; transition: transform .2s, background .2s; }
+.get:hover { background: var(--amber); transform: translateY(-2px) rotate(-.6deg); }
+.get small { font-weight: 400; font-size: 15px; opacity: .72; }
+.shot { margin: clamp(46px, 8vh, 90px) 0 0; }
+.shot img { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 30px 90px rgb(26 24 20 / .2), 0 0 0 1px var(--line); }
+.shot figcaption { margin-top: 14px; font-size: 15px; color: var(--dim); }
+
+section { padding-top: clamp(110px, 17vh, 200px); }
+
+/* the demonstration */
+.how { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 36px 64px; align-items: start; }
+.how p + p { margin-top: 1em; }
+.how .text { margin-top: 28px; }
+.sim { border: 1.5px solid var(--ink); border-radius: 22px; padding: 22px; }
+.sim canvas { display: block; width: 100%; aspect-ratio: 32 / 17; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 18px; }
+.bar button { font: inherit; font-size: 16px; font-weight: 500; color: var(--ink); background: none; border: 1.5px solid var(--line); border-radius: 99px; padding: 5px 16px 7px; cursor: pointer; transition: background .2s, color .2s, border-color .2s; }
+.bar button[aria-pressed=true] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.clock { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 22px; }
+.sim .say { margin-top: 16px; font-size: 16px; min-height: 3.2em; color: var(--dim); }
+
+/* habits */
+.habits { margin-top: 56px; border-top: 1.5px solid var(--ink); }
+.habits > div { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 8px 64px; padding: 30px 0 32px; border-bottom: 1px solid var(--line); }
+.habits dt { font-weight: 700; font-size: clamp(23px, 2.5vw, 33px); line-height: 1.15; letter-spacing: -.02em; }
+.habits dd { margin: 0; max-width: 35em; }
+
+/* measured */
+.race { margin-top: 48px; display: grid; gap: 20px; max-width: 900px; }
+.race div { display: grid; grid-template-columns: 104px 1fr; gap: 18px; align-items: center; font-weight: 700; }
+.race i { display: flex; align-items: center; height: 52px; border-radius: 12px; background: var(--line); width: calc(var(--s) / 12 * 100%); min-width: 118px; padding: 0 18px; font-style: normal; font-variant-numeric: tabular-nums; transform-origin: left; }
+.race .us i { background: var(--amber); color: var(--paper); }
+.fine { margin-top: 30px; max-width: 44em; }
+.fine + .fine { margin-top: 1em; }
+
+.links { font-size: clamp(27px, 4.3vw, 58px); font-weight: 700; letter-spacing: -.025em; line-height: 1.18; margin-top: 40px; }
+.links span { color: var(--dim); font-weight: 400; }
+.nots { columns: 2; column-gap: 64px; margin: 40px 0 0; padding: 0; list-style: none; font-size: 20px; }
+.nots li { break-inside: avoid; padding: 11px 0; border-bottom: 1px solid var(--line); }
+
+.last { text-align: left; }
+.steps { margin: 44px 0 48px; padding: 0; list-style: none; counter-reset: n; max-width: 40em; }
+.steps li { counter-increment: n; padding: 12px 0 12px 54px; position: relative; }
+.steps li::before { content: counter(n); position: absolute; left: 0; top: 4px; font-weight: 800; font-size: 32px; color: var(--amber); line-height: 1.2; }
+footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap; gap: 8px 34px; font-size: 15px; color: var(--dim); }
+
+/* the swimmer */
+.sea { position: fixed; inset: auto 0 0; height: 118px; pointer-events: none; z-index: 5; overflow: hidden; }
+.sea svg.w { position: absolute; left: 0; bottom: 0; width: calc(100% + 240px); height: 62px; }
+.sea .back { fill: var(--sea); animation: drift 7s linear infinite; }
+.sea .front { fill: var(--deep); animation: drift 4.6s linear infinite reverse; height: 46px !important; }
+@keyframes drift { to { transform: translateX(-240px); } }
+.swim { position: absolute; left: 0; bottom: 17px; width: 128px; will-change: transform; }
+.swim svg { display: block; width: 100%; animation: bob 3.2s ease-in-out infinite; transform-origin: 50% 90%; }
+@keyframes bob { 50% { transform: translateY(5px) rotate(1.6deg); } }
+.pct { position: absolute; left: 118px; bottom: 48px; font-weight: 800; font-size: 19px; font-variant-numeric: tabular-nums; background: var(--paper); border-radius: 99px; padding: 1px 12px 3px; white-space: nowrap; box-shadow: 0 2px 10px rgb(26 24 20 / .12); }
+.swim.end .pct { left: auto; right: 118px; }
+
+@media (max-width: 800px) {
+  body { font-size: 17px; }
+  .lead, .how, .habits > div { grid-template-columns: minmax(0, 1fr); }
+  .nots { columns: 1; }
+  .race div { grid-template-columns: 74px 1fr; gap: 12px; }
+  .hero h1 em { padding-left: 0; }
+  .swim { width: 98px; } .pct { left: 92px; bottom: 38px; font-size: 16px; } .swim.end .pct { right: 92px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .sea *, .swim svg { animation: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="in">
+  <header>
+    <img src="icon.png" alt="" width="36" height="36"> CapyLoad
+    <a href="#tai">Tải về</a>
+  </header>
+
+  <main>
+    <div class="hero">
+      <h1>Tải nhanh <em>mà vẫn bình thản</em></h1>
+      <div class="lead">
+        <p>CapyLoad là trình quản lý tải miễn phí cho Windows. Nó cắt file ra, bơi nhiều làn cùng lúc, rồi ghép lại nguyên vẹn. Còn bạn thì đi pha cà phê.</p>
+        <a class="get" href="#tai">Tải cho Windows <small>miễn phí, 58 MB</small></a>
+      </div>
+      <figure class="shot">
+        <img src="app.png" alt="Cửa sổ CapyLoad với vài lượt tải đang chạy, vòng tiến độ quanh biểu tượng từng file và thanh dán link ở đáy." width="2120" height="1360">
+        <figcaption>Cả ứng dụng là đây. Không sidebar, không quảng cáo, không bảng giá.</figcaption>
+      </figure>
+    </div>
+
+    <section class="how" aria-labelledby="h-how">
+      <div>
+        <h2 id="h-how">Một file, nhiều làn bơi</h2>
+        <div class="text">
+          <p>Trình duyệt thường tải một file bằng một kết nối, từ đầu tới cuối. Máy chủ ở xa, hoặc chỉ cho mỗi kết nối chừng ấy tốc độ, thì bạn ngồi chờ.</p>
+          <p>CapyLoad mở nhiều kết nối, mỗi kết nối lo một khúc. Làn nào xong sớm sẽ cắt đôi khúc dài nhất đang dở và bơi giúp. Vì thế không có làn nào ngồi không lúc gần về đích.</p>
+          <p class="dim">Mỗi chấm là một phần của file. Bấm thử bên cạnh.</p>
+        </div>
+      </div>
+      <div class="sim">
+        <div class="bar">
+          <button type="button" data-n="1" aria-pressed="false">1 kết nối</button>
+          <button type="button" data-n="8" aria-pressed="true">8 làn</button>
+          <button type="button" data-n="24" aria-pressed="false">24 làn</button>
+          <span class="clock" aria-live="off">0,0 s</span>
+        </div>
+        <canvas role="img" aria-label="Mô phỏng: các phần của một file được tải xong dần theo từng làn."></canvas>
+        <p class="say"></p>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-habit">
+      <h2 id="h-habit">Tính nết của nó</h2>
+      <dl class="habits">
+        <div><dt>Rớt mạng, nó nhớ chỗ</dt><dd>Chỉ những byte đã nằm chắc trên ổ đĩa mới được tính là xong. Tắt máy ngang, mất điện, mở lại nó bơi tiếp từ đúng chỗ đó.</dd></div>
+        <div><dt>Máy chủ khó tính, nó nhường</dt><dd>Bị bảo chậm lại thì giữ nguyên những kết nối đang chạy được, bớt gõ cửa, và chờ lâu hơn trước khi thử thêm.</dd></div>
+        <div><dt>File bị đổi giữa chừng, nó không ghép bừa</dt><dd>Nửa bản cũ dán nửa bản mới là một file hỏng. Gặp chuyện đó nó dừng lại và hỏi bạn.</dd></div>
+        <div><dt>Link hết hạn, nó đợi link mới</dt><dd>Dán link mới vào, phần đã tải vẫn còn nguyên nếu máy chủ xác nhận cùng một file.</dd></div>
+        <div><dt>Đóng cửa sổ, nó thu mình xuống khay</dt><dd>Giao diện được gỡ hẳn khỏi bộ nhớ. Khi mới khởi động dưới khay, phần còn lại dùng chừng 5 MB RAM và gần như không chạm tới CPU.</dd></div>
+      </dl>
+    </section>
+
+    <section aria-labelledby="h-num">
+      <h2 id="h-num">Đo chứ không đoán</h2>
+      <div class="race" role="img" aria-label="Thời gian tải 512 MB: CapyLoad 3,4 giây, aria2 với 16 kết nối 11,7 giây.">
+        <div class="us"><span>CapyLoad</span><i style="--s:3.4">3,4 giây</i></div>
+        <div><span>aria2 -x16</span><i style="--s:11.7">11,7 giây</i></div>
+      </div>
+      <p class="fine dim">File 512 MB trên máy chủ giả lập: trễ 100 ms, mỗi kết nối tối đa 3 MB/s. aria2 dừng ở 16 kết nối, CapyLoad tự tăng tới 128.</p>
+      <p class="fine">Còn đây là lúc nó không hơn: gặp máy chủ chỉ cho một hai kết nối, nó chạy ngang curl. Không phần mềm nào nhanh hơn đường truyền của bạn, hay vượt được mức máy chủ cho phép.</p>
+    </section>
+
+    <section aria-labelledby="h-link">
+      <h2 id="h-link">Dán gì cũng được</h2>
+      <p class="links">https <span>/</span> ftp <span>/</span> sftp <span>/</span> webdav <span>/</span> magnet <span>/</span> .torrent <span>/</span> m3u8 <span>/</span> mpd <span>/</span> metalink <span>/</span> YouTube <span>/</span> Google Drive <span>/</span> Dropbox <span>và tiện ích bắt link cho Chrome, Edge.</span></p>
+    </section>
+
+    <section aria-labelledby="h-not">
+      <h2 id="h-not">Những thứ nó không làm</h2>
+      <ul class="nots">
+        <li>Không quảng cáo, không bản trả phí</li>
+        <li>Không tài khoản, không theo dõi</li>
+        <li>Không bắt cài thêm thứ gì</li>
+        <li>Không tự bóp tốc độ</li>
+        <li>Không phá DRM</li>
+        <li>Không lách hạn mức gói trả phí của ai</li>
+      </ul>
+      <p class="fine dim">Nó chỉ tự liên lạc với GitHub để xem có bản mới hay không, và chỉ nhận bản có chữ ký đúng.</p>
+    </section>
+
+    <section class="last" id="tai" aria-labelledby="h-get">
+      <h2 id="h-get">Mời nó xuống nước</h2>
+      <ol class="steps">
+        <li>Tải bộ cài cho Windows 10 hoặc 11, 64-bit.</li>
+        <li>Windows có thể cảnh báo vì bộ cài chưa có chứng chỉ ký số. Bấm <b>Thông tin thêm</b>, rồi <b>Vẫn chạy</b>.</li>
+        <li>Dán một link vào thanh ở đáy cửa sổ. Hết.</li>
+      </ol>
+      <a class="get" href="https://github.com/CodeForFee/CapyLoad-releases/releases/latest">Tải CapyLoad <small>từ GitHub</small></a>
+    </section>
+  </main>
+
+  <footer><span>CapyLoad</span><span>Dùng yt-dlp, FFmpeg và QuickJS, giữ nguyên giấy phép của họ.</span></footer>
+</div>
+
+<!-- Scrolling this page is a download: the capybara swims to the far side. -->
+<div class="sea" aria-hidden="true">
+  <svg class="w back" viewBox="0 0 1680 62" preserveAspectRatio="none"><path d="M0 22c40-18 80-18 120 0s80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0V62H0z"/></svg>
+  <div class="swim">
+    <svg viewBox="0 0 220 150">
+      <path fill="#fff3df" d="M14 150C8 92 46 56 104 55c17 0 31 2 44 8 4-13 14-19 23-17s12 12 8 22l-4 7c25 11 42 28 45 50 1 15-8 25-22 25z"/>
+      <circle cx="168" cy="96" r="7" fill="#4a2408"/><path d="M193 128c6 3 12 2 16-3" fill="none" stroke="#4a2408" stroke-width="5.5" stroke-linecap="round"/>
+      <circle cx="104" cy="28" r="21" fill="#f2b04e"/><path d="M105 8c1-5 6-8 13-8 0 7-4 11-13 8z" fill="#6b3207"/>
+    </svg>
+    <span class="pct">0%</span>
+  </div>
+  <svg class="w front" viewBox="0 0 1680 62" preserveAspectRatio="none"><path d="M0 22c40-18 80-18 120 0s80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0 80-18 120 0 80 18 120 0V62H0z"/></svg>
+</div>
+
+<script>
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+// ---- the swimmer
+const swim = document.querySelector('.swim'), pct = document.querySelector('.pct');
+let seen = -1;
+function move() {
+  const room = document.documentElement.scrollHeight - innerHeight;
+  const p = room > 0 ? Math.min(1, Math.max(0, scrollY / room)) : 1;
+  const x = 10 + p * (innerWidth - swim.offsetWidth - 20);
+  swim.style.transform = `translateX(${x}px)`;
+  swim.classList.toggle('end', x + swim.offsetWidth + 90 > innerWidth);
+  const n = Math.round(p * 100);
+  if (n !== seen) pct.textContent = (seen = n) === 100 ? 'Xong!' : n + '%';
+}
+let asked = false;
+addEventListener('scroll', () => { if (!asked) { asked = true; requestAnimationFrame(() => { asked = false; move(); }); } }, { passive: true });
+addEventListener('resize', move);
+move();
+
+// ---- the demonstration: the same rule the app uses (idle lane halves the largest unfinished piece)
+const cv = document.querySelector('.sim canvas'), clock = document.querySelector('.clock'), say = document.querySelector('.say');
+const COLS = 32, ROWS = 17, N = COLS * ROWS, RATE = 17; // dots per second per lane
+let lanes = [], left = new Float32Array(N), t0 = 0, t = 0, steals = 0, want = 8, raf = 0, stopped = true;
+const SAY = {
+  1: 'Một kết nối đi từ đầu tới cuối. Nó không chậm, chỉ là nó một mình.',
+  8: 'Tám làn, mỗi làn một khúc. Để ý cuối chặng: làn rảnh nhảy sang giúp làn còn dở.',
+  24: 'Hai mươi bốn làn. Ngoài đời app tự dò: tăng làn chừng nào còn nhanh thêm, rồi dừng.',
+};
+function start(n) {
+  want = n; steals = 0; t = 0; left.fill(1);
+  lanes = [{ pos: 0, end: N, v: 1 }];
+  while (lanes.length < n) split();
+  steals = 0;
+  say.textContent = SAY[n];
+  for (const b of document.querySelectorAll('.bar button')) b.setAttribute('aria-pressed', b.dataset.n == n);
+  cancelAnimationFrame(raf); t0 = 0; stopped = false;
+  if (calm.matches) { left.fill(0); t = N / RATE / n; stopped = true; draw(); } else raf = requestAnimationFrame(frame);
+}
+function split() {
+  let big = null;
+  for (const l of lanes) if (!big || l.end - l.pos > big.end - big.pos) big = l;
+  if (!big || big.end - big.pos < 4) return false;
+  const mid = big.pos + (big.end - big.pos) / 2;
+  lanes.push({ pos: mid, end: big.end, v: .75 + Math.random() * .5 });
+  big.end = mid; steals++;
+  return true;
+}
+function frame(now) {
+  const dt = t0 ? Math.min(.05, (now - t0) / 1000) : 0;
+  t0 = now; t += dt;
+  for (const l of lanes) {
+    const a = l.pos; l.pos = Math.min(l.end, l.pos + RATE * l.v * dt);
+    for (let k = Math.floor(a); k < Math.ceil(l.pos) && k < N; k++) left[k] = Math.max(0, left[k] - (Math.min(l.pos, k + 1) - Math.max(a, k)));
+  }
+  lanes = lanes.filter((l) => l.end - l.pos > 1e-4);
+  while (lanes.length && lanes.length < want && split());
+  draw();
+  if (lanes.length) raf = requestAnimationFrame(frame); else { stopped = true; left.fill(0); draw(); }
+}
+function draw() {
+  const r = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+  const g = cv.getContext('2d'), css = getComputedStyle(document.documentElement);
+  const ink = css.getPropertyValue('--ink'), amber = css.getPropertyValue('--amber'), line = css.getPropertyValue('--line');
+  g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+  const s = w / COLS, R = s * .33, head = new Set(lanes.map((l) => Math.floor(l.pos)));
+  for (let k = 0; k < N; k++) {
+    const x = (k % COLS + .5) * s, y = (Math.floor(k / COLS) + .5) * (h / ROWS), f = 1 - left[k];
+    g.fillStyle = line; g.beginPath(); g.arc(x, y, R, 0, 7); g.fill();
+    if (f > .02) { g.fillStyle = amber; g.beginPath(); g.arc(x, y, R * Math.sqrt(f), 0, 7); g.fill(); }
+    if (head.has(k)) { g.strokeStyle = ink; g.lineWidth = 1.8; g.beginPath(); g.arc(x, y, R + 2, 0, 7); g.stroke(); }
+  }
+  clock.textContent = t.toFixed(1).replace('.', ',') + ' s';
+}
+for (const b of document.querySelectorAll('.bar button')) b.onclick = () => start(+b.dataset.n);
+addEventListener('resize', draw);
+// Starts when it comes into view, so nobody misses it.
+new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); start(8); } }, { threshold: .4 }).observe(cv);
+draw();
+</script>
+</body>
+</html>

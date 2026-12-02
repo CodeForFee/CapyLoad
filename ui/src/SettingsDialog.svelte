@@ -10,6 +10,20 @@
   let slowTcp = $state('');
   invoke('net_check').then((l) => (slowTcp = l ?? ''), () => {});
 
+  let checking = $state(false), status = $state('');
+  async function check() {
+    checking = true;
+    status = '';
+    await invoke('update_check').then(
+      (u) => {
+        app.update = u;
+        status = u ? t('uTo', u.version) : t('uNone');
+      },
+      () => (status = t('uOffline')),
+    );
+    checking = false;
+  }
+
   async function pick() {
     const d = await open({ directory: true, defaultPath: s.dir });
     if (d) s.dir = d;
@@ -48,6 +62,9 @@
         <label><span>{t('sNotify')}</span><input class="switch" type="checkbox" bind:checked={s.notify} /></label>
         <label><span>{t('sAuto')}</span><input class="switch" type="checkbox" bind:checked={s.autostart} /></label>
         <label><span>{t('sClip')}</span><input class="switch" type="checkbox" bind:checked={s.clipboard} /></label>
+      </div>
+      <div class="group">
+        <div><span>CapyLoad {app.version}</span><span class="dim">{status}</span><button type="button" disabled={checking} onclick={check}>{t('uCheck')}</button></div>
       </div>
       </div>
       <div class="pane" class:off={tab !== 1} role="tabpanel" inert={tab !== 1}>
