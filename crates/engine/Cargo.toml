@@ -1,0 +1,27 @@
+[package]
+name = "capy-engine"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "capy"
+path = "src/bin/capy.rs"
+
+[dependencies]
+bytes = "1"
+futures-util = { version = "0.3", default-features = false }
+httpdate = "1"
+percent-encoding = "2"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "socks", "system-proxy"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "signal"] }
+tokio-util = "0.7"
+url = "2"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl",
+  "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_SystemServices",
+  "Win32_System_Threading",
+] }
