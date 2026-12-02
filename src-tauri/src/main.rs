@@ -183,7 +183,20 @@ fn spawn_ticker(app: AppHandle) {
     });
 }
 
+/// Repeated whenever the window opens: an uninstaller or cleanup tool may have removed the entry.
+fn register(app: &AppHandle) {
+    // A test or portable copy must not take the browsers away from the installed one.
+    if std::env::var_os("CAPYLOAD_DATA").is_some() {
+        return;
+    }
+    let r = app.path().app_local_data_dir().map_err(msg).and_then(|d| bridge::register(&d).map_err(msg));
+    if let Err(e) = r {
+        eprintln!("browser registration failed: {e}");
+    }
+}
+
 fn show(app: &AppHandle) {
+    register(app);
     let app = app.clone();
     // Creating a webview inside an event handler deadlocks on Windows.
     std::thread::spawn(move || {
@@ -327,9 +340,7 @@ fn main() {
                 })
                 .build(app)?;
 
-            if let Err(e) = bridge::register(&dir) {
-                eprintln!("browser registration failed: {e}");
-            }
+            register(&h);
             tauri::async_runtime::spawn(bridge::serve(h.clone()));
             m.tick();
             let clock = m.clone();

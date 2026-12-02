@@ -36,22 +36,23 @@ impl Tools {
         Tools { dir, bundled }
     }
 
-    fn find(&self, exe: &str, name: &'static str) -> Result<PathBuf, Error> {
-        // Never PATH: whatever happens to be there is not what we tested.
-        [&self.dir, &self.bundled].iter().map(|d| d.join(exe)).find(|p| p.is_file()).ok_or(Error::NeedTool(name))
+    /// Never PATH: whatever happens to be there is not what we tested.
+    fn shipped(&self, exe: &str, name: &'static str) -> Result<PathBuf, Error> {
+        Some(self.bundled.join(exe)).filter(|p| p.is_file()).ok_or(Error::NeedTool(name))
     }
 
     pub fn ytdlp(&self) -> Result<PathBuf, Error> {
-        self.find("yt-dlp.exe", "yt-dlp")
+        let fresh = self.dir.join("yt-dlp.exe");
+        if fresh.is_file() { Ok(fresh) } else { self.shipped("yt-dlp.exe", "yt-dlp") }
     }
 
     pub fn ffmpeg(&self) -> Result<PathBuf, Error> {
-        self.find("ffmpeg.exe", "ffmpeg")
+        self.shipped("ffmpeg.exe", "ffmpeg")
     }
 
     /// `name:path` for yt-dlp's --js-runtimes.
     pub fn js(&self) -> Result<String, Error> {
-        Ok(format!("quickjs:{}", self.find("qjs.exe", "QuickJS")?.display()))
+        Ok(format!("quickjs:{}", self.shipped("qjs.exe", "QuickJS")?.display()))
     }
 
     /// Fetch a newer yt-dlp if there is one. True when the copy in use changed.
