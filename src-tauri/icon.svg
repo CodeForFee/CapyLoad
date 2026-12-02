@@ -1,9 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="116" fill="#2b211a"/>
-  <path d="M104 300c0-98 66-168 160-168 44 0 78 14 104 38 34 6 56 34 56 72 0 44-30 74-78 74h-20c-20 52-64 84-122 84-58 0-100-38-100-100z" fill="#b5793f"/>
-  <circle cx="186" cy="150" r="30" fill="#8d5a2b"/>
-  <circle cx="300" cy="216" r="15" fill="#2b211a"/>
-  <path d="M372 246c22-6 40 2 44 20" fill="none" stroke="#5e3a1a" stroke-width="16" stroke-linecap="round"/>
-  <circle cx="246" cy="98" r="42" fill="#f2b632"/>
-  <path d="M256 320v84m-38-36 38 38 38-38" fill="none" stroke="#fff6e0" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="bg" x1="0.15" y1="0" x2="0.75" y2="1"><stop offset="0" stop-color="#f9bd5c"/><stop offset="1" stop-color="#d26f12"/></linearGradient>
+    <linearGradient id="fur" x1="0.2" y1="0" x2="0.5" y2="1"><stop offset="0" stop-color="#fffdf8"/><stop offset="1" stop-color="#ffe6c2"/></linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9590a"/><stop offset="1" stop-color="#96430a"/></linearGradient>
+    <clipPath id="tile"><rect x="16" y="16" width="480" height="480" rx="112"/></clipPath>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
+  <g clip-path="url(#tile)">
+    <!-- capybara, cropped close, looking right -->
+    <path fill="url(#fur)" d="M-30 470C-40 300 40 196 176 194c38-1 70 5 98 17 8-28 30-41 51-37 21 5 28 28 18 51-2 6-5 11-9 15 56 24 96 62 101 112 4 42-26 70-70 72-15 1-26 6-32 16l-12 30z"/>
+    <circle cx="322" cy="282" r="19" fill="#4a2408"/>
+    <path fill="none" stroke="#4a2408" stroke-width="15" stroke-linecap="round" d="M374 366c14 8 30 5 41-7"/>
+    <!-- warm water -->
+    <path fill="url(#sea)" d="M0 408c42-24 84-24 128 0s86 24 128 0 86-24 128 0 86 24 128 0v120H0z"/>
+    <path fill="none" stroke="#ffe6c2" stroke-opacity="0.55" stroke-width="13" stroke-linecap="round" d="M96 456c27-14 53-14 80 0s53 14 80 0 53-14 80 0 53 14 80 0"/>
+  </g>
+  <!-- yuzu -->
+  <circle cx="186" cy="126" r="54" fill="url(#fur)"/>
+  <path fill="#6b3207" d="M188 76c2-28 22-41 48-40-3 28-21 41-48 40z"/>
 </svg>

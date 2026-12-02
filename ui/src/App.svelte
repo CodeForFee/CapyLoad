@@ -1,6 +1,7 @@
 <script>
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { flip } from 'svelte/animate';
+  import { cubicOut } from 'svelte/easing';
   import { fade, slide } from 'svelte/transition';
   import { app, boot, isLink, nameOf, run, t, toast, typeOf } from './state.svelte.js';
   import { ms, pop, unfold } from './motion.js';
@@ -28,6 +29,7 @@
       .sort((a, b) => (b.status === 'running') - (a.status === 'running') || b.id - a.id),
   );
   const picked = $derived(app.items.filter((i) => app.selected.includes(i.id)));
+  const one = $derived(picked.length === 1 ? picked[0] : null);
   // Toolbar buttons act on the selection, or on everything when nothing is selected.
   const scope = $derived(picked.length ? picked : app.items);
   const canPause = $derived(scope.some((i) => i.status === 'running' || i.status === 'queued'));
@@ -185,7 +187,9 @@
   <Dock onadd={openAdd} />
   </div>
   {#if inspector}
-    <div class="side" transition:slide={{ axis: 'x', duration: ms(240) }}><Detail item={picked.length === 1 ? picked[0] : null} live={picked.length === 1 ? app.live[picked[0].id] : null} /></div>
+    <div class="side" transition:slide={{ axis: 'x', duration: ms(300), easing: cubicOut }}>
+      <Detail item={one} live={one ? app.live[one.id] : null} ontoggle={() => toggle(one)} onopen={() => open(one)} onreveal={() => reveal(one)} oncopy={() => copy(one)} onclose={() => (inspector = false)} />
+    </div>
   {/if}
 </main>
 
@@ -225,10 +229,13 @@
   main { display: flex; min-height: 0; height: calc(100% - 56px); }
   .stage { position: relative; flex: 1; min-width: 0; }
   .list { height: 100%; overflow-y: auto; padding: 4px 16px 92px; }
+  .list::-webkit-scrollbar-thumb { background-color: transparent; }
+  .list:hover::-webkit-scrollbar-thumb { background-color: var(--track); }
   .col { max-width: 860px; margin: 0 auto; }
   .empty { display: grid; justify-items: center; gap: 5px; padding-top: 9vh; text-align: center; }
   .empty strong { font: 600 19px 'Segoe UI Variable Display', 'Segoe UI', sans-serif; color: var(--text); margin-top: 16px; }
-  .side { flex: none; overflow: hidden; }
+  /* A card of its own, clear of every edge; padding keeps its shadow inside the sliding box. */
+  .side { flex: none; overflow: hidden; padding: 2px 16px 18px 6px; margin-left: -6px; }
   .veil { position: fixed; inset: 0; z-index: 9; }
   .menu { position: fixed; z-index: 10; min-width: 190px; padding: 6px; border-radius: 13px; background: var(--raise); box-shadow: var(--shadow); display: grid; transform-origin: top left; }
   .menu button { text-align: left; background: none; box-shadow: none; padding: 6px 11px; border-radius: 8px; transition: background 0.12s; }

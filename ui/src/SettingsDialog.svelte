@@ -5,7 +5,8 @@
   import Dialog from './Dialog.svelte';
   let s = $state({ ...app.settings });
   let mb = $state(app.settings.limit / 1048576);
-  let tab = $state('general');
+  const TABS = ['general', 'net', 'sTime'];
+  let tab = $state(0);
   let slowTcp = $state('');
   invoke('net_check').then((l) => (slowTcp = l ?? ''), () => {});
 
@@ -27,11 +28,14 @@
 
 <Dialog title={t('settings')} onsubmit={submit}>
   <div class="tabs" role="tablist">
-    {#each ['general', 'net', 'sTime'] as k}<button type="button" role="tab" aria-selected={tab === k} onclick={() => (tab = k)}>{t(k)}</button>{/each}
+    <i class="pill" style:transform="translateX({tab * 100}%)"></i>
+    {#each TABS as k, n}<button type="button" role="tab" aria-selected={tab === n} onclick={() => (tab = n)}>{t(k)}</button>{/each}
   </div>
 
-  <div class="pane" role="tabpanel">
-    {#if tab === 'general'}
+  <!-- All three stay in place side by side, so the window is as tall as the tallest and never moves. -->
+  <div class="view">
+    <div class="track" style:transform="translateX({tab * -100}%)">
+      <div class="pane" class:off={tab !== 0} role="tabpanel" inert={tab !== 0}>
       <div class="group">
         <div><span>{t('sDir')}</span><span class="path clip dim" title={s.dir}>{s.dir}</span><button type="button" onclick={pick}>{t('choose')}</button></div>
         <label><span>{t('sCat')}</span><input class="switch" type="checkbox" bind:checked={s.categorize} /></label>
@@ -45,7 +49,8 @@
         <label><span>{t('sAuto')}</span><input class="switch" type="checkbox" bind:checked={s.autostart} /></label>
         <label><span>{t('sClip')}</span><input class="switch" type="checkbox" bind:checked={s.clipboard} /></label>
       </div>
-    {:else if tab === 'net'}
+      </div>
+      <div class="pane" class:off={tab !== 1} role="tabpanel" inert={tab !== 1}>
       {#if slowTcp}
         <div class="warn" role="alert"><span>{t('sTcp', slowTcp)}</span><button type="button" onclick={() => run('net_fix')}>{t('sTcpFix')}</button></div>
       {/if}
@@ -61,7 +66,8 @@
         <label><span>{t('sNics')}</span><input bind:value={s.localAddrs} placeholder="192.168.1.5, 10.0.0.7" title={t('sNicsHint')} spellcheck="false" /></label>
       </div>
       <div class="dim note">{t('sConnHint')} {t('sLimitHint')}</div>
-    {:else}
+      </div>
+      <div class="pane" class:off={tab !== 2} role="tabpanel" inert={tab !== 2}>
       <div class="group">
         <label><span>{t('sSched')}</span><input class="switch" type="checkbox" bind:checked={s.schedule} /></label>
         <label><span>{t('sFrom')}</span><input type="time" bind:value={s.startAt} disabled={!s.schedule} /></label>
@@ -70,7 +76,8 @@
       <div class="group">
         <label><span>{t('sDone')}</span><select bind:value={s.whenDone}><option value="">{t('doNothing')}</option><option value="sleep">{t('sleep')}</option><option value="shutdown">{t('shutdown')}</option></select></label>
       </div>
-    {/if}
+      </div>
+    </div>
   </div>
 
   <div class="foot">
@@ -80,10 +87,15 @@
 </Dialog>
 
 <style>
-  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; background: var(--group); border-radius: 12px; padding: 3px; }
-  .tabs button { background: none; color: var(--dim); }
-  .tabs button[aria-selected='true'] { background: var(--raise); color: var(--text); box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
-  .pane { display: grid; gap: 12px; align-content: start; min-height: 318px; }
+  .tabs { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--group); border-radius: 12px; padding: 3px; }
+  .tabs button { position: relative; background: none; color: var(--dim); transition: color 0.25s; }
+  .tabs button:hover, .tabs button[aria-selected='true'] { color: var(--text); background: none; }
+  .tabs button:active { scale: 1; }
+  .pill { position: absolute; inset: 3px auto 3px 3px; width: calc((100% - 6px) / 3); border-radius: 9px; background: var(--raise); box-shadow: 0 1px 4px rgb(0 0 0 / 0.16); transition: transform 0.36s cubic-bezier(0.3, 1.15, 0.4, 1); }
+  .view { overflow: hidden; margin: 0 -24px; }
+  .track { display: grid; grid-template-columns: repeat(3, 100%); transition: transform 0.4s cubic-bezier(0.32, 0.9, 0.3, 1); }
+  .pane { display: grid; gap: 12px; align-content: start; padding: 0 24px; min-width: 0; transition: opacity 0.3s; }
+  .off { opacity: 0; }
   .path { max-width: 190px; }
   .note { font-size: 11.5px; }
   .warn { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; color: var(--accent); }
