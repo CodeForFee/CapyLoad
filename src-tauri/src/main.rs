@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bridge;
+
 use capy_engine::queue::{Add, Event, Item, Live, Manager, Settings};
 use capy_engine::http;
 use serde::Serialize;
@@ -162,6 +164,9 @@ fn add_args(app: &AppHandle, args: &[String]) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if bridge::is_host(&args) {
+        return bridge::run_host(&args);
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             add_args(app, &args);
@@ -245,6 +250,10 @@ fn main() {
                 })
                 .build(app)?;
 
+            if let Err(e) = bridge::register(&dir) {
+                eprintln!("browser registration failed: {e}");
+            }
+            tauri::async_runtime::spawn(bridge::serve(h.clone()));
             m.pump();
             add_args(&h, &args);
             if !args.iter().any(|a| a == "--tray") {

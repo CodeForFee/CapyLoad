@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root { color-scheme: light dark; --bg: #f8f9f6; --text: #22271f; --dim: #5d6657; --line: #d3d8cf; --yuzu: #c98a00; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #221d18; --text: #f1e9de; --dim: #a99c8b; --line: #3a322a; --yuzu: #f2b632; } }
+      body { width: 320px; margin: 0; padding: 14px; background: var(--bg); color: var(--text); font: 13px/1.45 'Segoe UI', sans-serif; display: grid; gap: 10px; }
+      label { display: flex; gap: 8px; align-items: center; }
+      label.col { display: grid; gap: 4px; color: var(--dim); }
+      input[type='checkbox'] { accent-color: var(--yuzu); width: 16px; height: 16px; margin: 0; }
+      input:not([type='checkbox']) { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; width: 100%; box-sizing: border-box; }
+      button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+      button:hover { border-color: var(--yuzu); }
+      h2 { font-size: 12px; margin: 4px 0 0; color: var(--dim); font-weight: 600; }
+      ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 220px; overflow: auto; }
+      li { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; }
+      li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .dim { color: var(--dim); }
+      #warn { color: #d2553a; }
+      hr { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 2px 0; }
+    </style>
+  </head>
+  <body>
+    <div id="warn" role="alert" hidden data-i18n="noApp"></div>
+    <label><input type="checkbox" id="on" /><span data-i18n="capture"></span></label>
+    <label><input type="checkbox" id="site" /><span data-i18n="site"></span></label>
+    <h2 data-i18n="media"></h2>
+    <ul id="media"></ul>
+    <div id="none" class="dim" data-i18n="none"></div>
+    <hr />
+    <label class="col"><span data-i18n="minSize"></span><input id="minKB" type="number" min="0" /></label>
+    <label class="col"><span data-i18n="skipExt"></span><input id="skipExt" spellcheck="false" /></label>
+    <button id="open" data-i18n="openApp"></button>
+    <script src="popup.js"></script>
+  </body>
+</html>

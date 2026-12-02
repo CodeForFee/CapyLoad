@@ -1,0 +1,15 @@
+{
+  "description": { "message": "Sends downloads and videos to the CapyLoad desktop app." },
+  "menuLink": { "message": "Download with CapyLoad" },
+  "menuAll": { "message": "Download all links with CapyLoad…" },
+  "capture": { "message": "Send downloads to CapyLoad" },
+  "site": { "message": "On this site" },
+  "minSize": { "message": "Leave files smaller than (KB) to the browser" },
+  "skipExt": { "message": "Never capture these types" },
+  "media": { "message": "Video and audio on this page" },
+  "none": { "message": "Nothing found yet. Start playing the video first." },
+  "get": { "message": "Download" },
+  "sent": { "message": "Sent" },
+  "noApp": { "message": "The CapyLoad app is not installed or cannot start. Downloads stay in the browser." },
+  "openApp": { "message": "Open CapyLoad" }
+}

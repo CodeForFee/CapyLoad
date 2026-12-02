@@ -28,6 +28,8 @@ pub struct State {
     pub open: AtomicUsize,
     pub peak: AtomicUsize,
     pub sent: AtomicU64,
+    /// Targets already served, for one-time links.
+    pub served: Mutex<std::collections::HashSet<String>>,
     /// Overrides for the next requests, changeable while a test runs.
     pub opts: Mutex<HashMap<String, String>>,
 }
@@ -92,6 +94,14 @@ async fn serve(mut s: TcpStream, st: &State) -> std::io::Result<()> {
         if let Some(loc) = o.get("redirect") {
             let r = format!("HTTP/1.1 302 Found\r\nLocation: {loc}\r\nContent-Length: 0\r\n\r\n");
             s.write_all(r.as_bytes()).await?;
+            continue;
+        }
+        // `once=1`: the link works a single time.
+        if o.contains_key("once") && !st.served.lock().unwrap().insert(target.clone()) {
+            s.write_all(b"HTTP/1.1 403 Forbidden
+Content-Length: 0
+
+").await?;
             continue;
         }
         if flaky || busy {
