@@ -4,7 +4,7 @@
   const MIN_W = 220, MIN_H = 130, GAP = 10;
   const POST = /\/(reel|reels|videos|video|status|shorts|p|clip|clips|embed)\/[\w.-]+|\/watch\/?\?(.*&)?v=/;
   const gone = new WeakMap(); // video -> the address it was hidden with
-  let conf, host, root, tag, menu, pip, target, warmed = null, asked = 0, open = false, queued = false, mouse = [-1, -1];
+  let conf, stale = false, host, root, tag, menu, pip, target, warmed = null, asked = 0, open = false, queued = false, mouse = [-1, -1];
 
   /** The link of the post a video belongs to; on a feed the address bar does not say. */
   function post(v) {
@@ -219,6 +219,7 @@
   }
 
   async function show() {
+    if (!target || !conf || !chrome.runtime?.id) return;
     const v = target, w = conf.words, mine = ++asked;
     open = true;
     state('', w.pick);
@@ -243,6 +244,7 @@
 
   const question = (v) => ({ cmd: 'choices', src: v.currentSrc || '', seconds: Number.isFinite(v.duration) ? v.duration : 0, page: post(v), href: location.href, height: Math.min(v.videoWidth, v.videoHeight) });
   function warm(v) {
+    if (!chrome.runtime?.id) return;
     const q = question(v), id = q.page ?? q.src;
     if (warmed === id) return;
     warmed = id;
@@ -298,6 +300,8 @@
     if (!host) return;
     close();
     if (host.matches(':popover-open')) host.hidePopover();
+    // The inline styles that keep the page's out also undo the browser's own hiding.
+    host.style.display = 'none';
   }
 
   /** In the corner of the video; an open panel stays inside the window. */
@@ -323,14 +327,16 @@
       target = null;
       return hide();
     }
-    if (!conf) {
-      conf = await chrome.runtime.sendMessage({ cmd: 'tag' }).catch(() => null);
+    if (!conf || stale) {
+      stale = false;
+      conf = (await chrome.runtime.sendMessage({ cmd: 'tag' }).catch(() => null)) ?? conf;
       if (!conf) return;
     }
     if (!conf.on) return hide();
     if (!host) build();
     if (!host.isConnected) document.documentElement.append(host);
     target = v;
+    host.style.display = 'block';
     if (!host.matches(':popover-open')) host.showPopover();
     pip.hidden = !document.pictureInPictureEnabled;
     root.classList.toggle('near', under(v));
@@ -357,7 +363,7 @@
   addEventListener('resize', soon, { passive: true });
   addEventListener('pointerdown', outside, { passive: true, capture: true });
   document.addEventListener('fullscreenchange', full);
-  chrome.storage.onChanged.addListener(() => (conf = null));
+  chrome.storage.onChanged.addListener(() => (stale = true));
 
   function stop() {
     clearInterval(timer);
