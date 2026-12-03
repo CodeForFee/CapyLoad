@@ -15,10 +15,11 @@ let theme = 'system';
 function dress(t) {
   theme = t === 'light' || t === 'dark' ? t : 'system';
   const root = document.documentElement;
+  root.dataset.pick = theme;
   if (theme === 'system') delete root.dataset.theme; else root.dataset.theme = theme;
   document.querySelector('meta[name=color-scheme]').content = theme === 'system' ? 'light dark' : theme;
 }
-try { dress(localStorage.getItem('theme')); } catch {}
+try { dress(localStorage.getItem('theme')); } catch { dress(); }
 </script>
 <link rel="icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -45,14 +46,11 @@ header img { width: 36px; height: 36px; }
 #lang { font: inherit; font-size: 15px; font-weight: 700; color: inherit; background: none; border: 1.5px solid var(--line); border-radius: 99px; padding: 3px 14px 5px; cursor: pointer; transition: border-color .2s; }
 #lang:hover { border-color: var(--amber); }
 .prefs { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-.theme { display: flex; margin: 0; padding: 2px; border: 1.5px solid var(--line); border-radius: 99px; min-width: 0; }
-.theme label { position: relative; cursor: pointer; }
-.theme input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.theme .cell { display: flex; align-items: center; justify-content: center; min-width: 34px; height: 28px; padding: 0 12px; border-radius: 99px; font-size: 14px; font-weight: 500; line-height: 1; white-space: nowrap; transition: background .2s, color .2s; }
-.theme .cell svg { display: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.theme input:hover + .cell { color: var(--amber); }
-.theme input:checked + .cell { background: var(--ink); color: var(--paper); }
-.theme input:focus-visible + .cell { outline: 3px solid var(--amber); outline-offset: 3px; }
+#theme { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: inherit; background: none; border: 1.5px solid var(--line); border-radius: 99px; cursor: pointer; transition: border-color .2s, color .2s; }
+#theme:hover { border-color: var(--amber); color: var(--amber); }
+#theme [data-for] { display: none; }
+[data-pick=light] #theme [data-for=light], [data-pick=dark] #theme [data-for=dark], [data-pick=system] #theme [data-for=system] { display: grid; }
+#theme svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 header a { margin-left: 10px; font-weight: 500; font-size: 16px; }
 header .gh { margin-left: 0; }
 
@@ -141,9 +139,8 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
 @media (max-width: 800px) {
   body { font-size: 17px; }
   .in { width: min(1120px, 100% - 36px); }
-  header { flex-wrap: wrap; row-gap: 14px; } .prefs { order: 1; flex: 1 0 100%; justify-content: space-between; }
-  .theme .cell svg { display: block; } .theme .word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  header { padding: 18px 0; } header > a:not(.gh) { margin-left: auto; } section { padding-top: 96px; } footer { margin-top: 80px; }
+  .prefs { gap: 8px; }
+  header { padding: 18px 0; } section { padding-top: 96px; } footer { margin-top: 80px; }
   .shot .frame iframe { height: min(640px, 84svh); } .film .frame iframe { height: min(520px, 76svh); }
   .try { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -18px; padding-inline: 18px; } .try button { flex: none; }
   .film .text { margin: 20px 0 26px; }
@@ -156,6 +153,8 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
   .swim { width: 68px; bottom: 14px; } .pct { left: 64px; bottom: 22px; font-size: 13px; padding: 0 9px 2px; } .swim.end .pct { right: 64px; }
   .get { white-space: normal; }
 }
+/* The big button right below says the same. */
+@media (max-width: 430px) { header > a:not(.gh) { display: none; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .sea *, .swim svg, .mark * { animation: none !important; } }
 </style>
 </head>
@@ -165,13 +164,7 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
   <header>
     <img src="icon.png" alt="" width="36" height="36"> CapyLoad
     <div class="prefs">
-      <fieldset class="theme">
-        <legend class="sr" data-en="Theme">Giao diện</legend>
-        <label><input type="radio" name="theme" value="light" autocomplete="off"><span class="cell"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 5.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6ZM8 1.2v1.3M8 13.5v1.3M1.2 8h1.3M13.5 8h1.3M3.2 3.2l.9.9M11.9 11.9l.9.9M12.8 3.2l-.9.9M4.1 11.9l-.9.9"/></svg><span class="word" data-en="Light">Sáng</span></span></label>
-        <label><input type="radio" name="theme" value="dark" autocomplete="off"><span class="cell"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 9.6A6 6 0 0 1 6.4 2.4a6 6 0 1 0 7.2 7.2Z"/></svg><span class="word" data-en="Dark">Tối</span></span></label>
-        <label><input type="radio" name="theme" value="system" autocomplete="off" checked><span class="cell"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.8h11a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.800a1 1 0 0 1 1-1ZM5.500 13.600h5"/></svg><span class="word" data-en="System">Hệ thống</span></span></label>
-      </fieldset>
-      <script>for (const r of document.querySelectorAll('.theme input')) r.checked = r.value === theme;</script>
+      <button type="button" id="theme"><span class="sr" data-en="Theme:">Giao diện:</span><span data-for="light"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 5.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6ZM8 1.2v1.3M8 13.5v1.3M1.2 8h1.3M13.5 8h1.3M3.2 3.2l.9.9M11.9 11.9l.9.9M12.8 3.2l-.9.9M4.1 11.9l-.9.9"/></svg><span class="sr" data-en="Light">Sáng</span></span><span data-for="dark"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 9.6A6 6 0 0 1 6.4 2.4a6 6 0 1 0 7.2 7.2Z"/></svg><span class="sr" data-en="Dark">Tối</span></span><span data-for="system"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.8h11a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1ZM5.5 13.6h5"/></svg><span class="sr" data-en="System">Hệ thống</span></span></button>
       <button type="button" id="lang" aria-label="Switch to English">EN</button>
     </div>
     <a href="download.html" target="_blank" rel="noopener" data-en="Download">Tải về</a>
@@ -439,7 +432,7 @@ function draw() {
 for (const b of document.querySelectorAll('.bar button')) b.onclick = () => start(+b.dataset.n);
 addEventListener('resize', draw);
 // ---- light, dark or the system's: shared by the pages, and by any other tab that is open
-const dials = [...document.querySelectorAll('.theme input')], night = matchMedia('(prefers-color-scheme: dark)');
+const night = matchMedia('(prefers-color-scheme: dark)');
 // The demo has its own theme and only knows how to flip it, so it is asked to when it differs.
 let soon = 0, flipping = false;
 function match() {
@@ -457,10 +450,11 @@ function recolour() {
 }
 function wear(t) {
   dress(t);
-  for (const r of dials) r.checked = r.value === theme;
   recolour();
 }
-for (const r of dials) r.onchange = () => { store('theme', r.value); wear(r.value); };
+const dial = document.getElementById('theme'), TURN = { light: 'dark', dark: 'system', system: 'light' };
+dial.onclick = () => { store('theme', TURN[theme]); wear(TURN[theme]); dial.onpointerenter(); };
+dial.onpointerenter = () => { dial.title = dial.querySelector(`[data-for=${theme}]`).textContent; };
 addEventListener('storage', (e) => { if (e.key === 'theme' || e.key === null) wear(e.newValue); });
 night.addEventListener('change', recolour);
 appFrame.addEventListener('load', () => {

@@ -15,10 +15,11 @@ let theme = 'system';
 function dress(t) {
   theme = t === 'light' || t === 'dark' ? t : 'system';
   const root = document.documentElement;
+  root.dataset.pick = theme;
   if (theme === 'system') delete root.dataset.theme; else root.dataset.theme = theme;
   document.querySelector('meta[name=color-scheme]').content = theme === 'system' ? 'light dark' : theme;
 }
-try { dress(localStorage.getItem('theme')); } catch {}
+try { dress(localStorage.getItem('theme')); } catch { dress(); }
 </script>
 <link rel="icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -48,14 +49,11 @@ header img { width: 36px; height: 36px; }
 #lang { font: inherit; font-size: 15px; font-weight: 700; color: inherit; background: none; border: 1.5px solid var(--line); border-radius: 99px; padding: 3px 14px 5px; cursor: pointer; transition: border-color .2s; }
 #lang:hover { border-color: var(--amber); }
 .prefs { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-.theme { display: flex; margin: 0; padding: 2px; border: 1.5px solid var(--line); border-radius: 99px; min-width: 0; }
-.theme label { position: relative; cursor: pointer; }
-.theme input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.theme .cell { display: flex; align-items: center; justify-content: center; min-width: 34px; height: 28px; padding: 0 12px; border-radius: 99px; font-size: 14px; font-weight: 500; line-height: 1; white-space: nowrap; transition: background .2s, color .2s; }
-.theme .cell svg { display: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.theme input:hover + .cell { color: var(--amber); }
-.theme input:checked + .cell { background: var(--ink); color: var(--paper); }
-.theme input:focus-visible + .cell { outline: 3px solid var(--amber); outline-offset: 3px; }
+#theme { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: inherit; background: none; border: 1.5px solid var(--line); border-radius: 99px; cursor: pointer; transition: border-color .2s, color .2s; }
+#theme:hover { border-color: var(--amber); color: var(--amber); }
+#theme [data-for] { display: none; }
+[data-pick=light] #theme [data-for=light], [data-pick=dark] #theme [data-for=dark], [data-pick=system] #theme [data-for=system] { display: grid; }
+#theme svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .gh { display: inline-grid; place-items: center; width: 32px; height: 32px; color: inherit; transition: color .2s; }
 .gh:hover { color: var(--amber); }
 .gh svg { width: 21px; height: 21px; fill: currentColor; }
@@ -109,9 +107,8 @@ footer { margin-top: 110px; padding-bottom: 36px; display: flex; flex-wrap: wrap
 @media (max-width: 800px) {
   body { font-size: 17px; }
   .in { width: min(1120px, 100% - 36px); }
-  header { flex-wrap: wrap; row-gap: 14px; } .prefs { order: 1; flex: 1 0 100%; justify-content: space-between; }
-  .theme .cell svg { display: block; } .theme .word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  header { padding: 18px 0; } header > .gh { margin-left: auto; }
+  .prefs { gap: 8px; }
+  header { padding: 18px 0; }
   .cards, .row, .help > div { grid-template-columns: minmax(0, 1fr); }
   .card { padding: 22px; }
   footer { margin-top: 80px; }
@@ -125,13 +122,7 @@ footer { margin-top: 110px; padding-bottom: 36px; display: flex; flex-wrap: wrap
   <header>
     <a class="home" href="index.html"><img src="icon.png" alt="" width="36" height="36"> CapyLoad</a>
     <div class="prefs">
-      <fieldset class="theme">
-        <legend class="sr" data-en="Theme">Giao diện</legend>
-        <label><input type="radio" name="theme" value="light" autocomplete="off"><span class="cell"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 5.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6ZM8 1.2v1.3M8 13.5v1.3M1.2 8h1.3M13.5 8h1.3M3.2 3.2l.9.9M11.9 11.9l.9.9M12.8 3.2l-.9.9M4.1 11.9l-.9.9"/></svg><span class="word" data-en="Light">Sáng</span></span></label>
-        <label><input type="radio" name="theme" value="dark" autocomplete="off"><span class="cell"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 9.6A6 6 0 0 1 6.4 2.4a6 6 0 1 0 7.2 7.2Z"/></svg><span class="word" data-en="Dark">Tối</span></span></label>
-        <label><input type="radio" name="theme" value="system" autocomplete="off" checked><span class="cell"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.8h11a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.800a1 1 0 0 1 1-1ZM5.500 13.600h5"/></svg><span class="word" data-en="System">Hệ thống</span></span></label>
-      </fieldset>
-      <script>for (const r of document.querySelectorAll('.theme input')) r.checked = r.value === theme;</script>
+      <button type="button" id="theme"><span class="sr" data-en="Theme:">Giao diện:</span><span data-for="light"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 5.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6ZM8 1.2v1.3M8 13.5v1.3M1.2 8h1.3M13.5 8h1.3M3.2 3.2l.9.9M11.9 11.9l.9.9M12.8 3.2l-.9.9M4.1 11.9l-.9.9"/></svg><span class="sr" data-en="Light">Sáng</span></span><span data-for="dark"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 9.6A6 6 0 0 1 6.4 2.4a6 6 0 1 0 7.2 7.2Z"/></svg><span class="sr" data-en="Dark">Tối</span></span><span data-for="system"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.8h11a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1ZM5.5 13.6h5"/></svg><span class="sr" data-en="System">Hệ thống</span></span></button>
       <button type="button" id="lang" aria-label="Switch to English">EN</button>
     </div>
     <a class="gh" href="https://github.com/CodeForFee/CapyLoad" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span class="sr" data-en="Source code on GitHub">Mã nguồn trên GitHub</span></a>
@@ -304,12 +295,12 @@ document.getElementById('lang').onclick = () => { speak(lang === 'vi' ? 'en' : '
 speak(lang);
 
 // ---- light, dark or the system's: shared by the pages, and by any other tab that is open
-const dials = [...document.querySelectorAll('.theme input')];
 function wear(t) {
   dress(t);
-  for (const r of dials) r.checked = r.value === theme;
 }
-for (const r of dials) r.onchange = () => { store('theme', r.value); wear(r.value); };
+const dial = document.getElementById('theme'), TURN = { light: 'dark', dark: 'system', system: 'light' };
+dial.onclick = () => { store('theme', TURN[theme]); wear(TURN[theme]); dial.onpointerenter(); };
+dial.onpointerenter = () => { dial.title = dial.querySelector(`[data-for=${theme}]`).textContent; };
 addEventListener('storage', (e) => { if (e.key === 'theme' || e.key === null) wear(e.newValue); });
 wear(theme);
 </script>

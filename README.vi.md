@@ -11,7 +11,7 @@
 ![Windows 10 và 11](https://img.shields.io/badge/Windows-10%20%7C%2011-191815)
 ![Rust, Tauri 2, Svelte 5](https://img.shields.io/badge/Rust-Tauri%202%20%C2%B7%20Svelte%205-191815)
 
-[Tải về](https://github.com/CodeForFee/CapyLoad/releases/latest) ·
+[Tải về](https://codeforfee.github.io/CapyLoad/download.html) ·
 [Dùng thử trên web](https://codeforfee.github.io/CapyLoad/) ·
 [Báo lỗi](https://github.com/CodeForFee/CapyLoad/issues) ·
 [English](README.md)
@@ -45,6 +45,7 @@ CapyLoad chia file thành nhiều phần, tải cùng lúc qua nhiều kết n�
 - Nhận lượt tải từ Chrome và Edge, bật tắt theo từng trang.
 - Cửa sổ nhỏ báo khi trình duyệt gửi lượt tải sang, và danh sách chia theo video, nhạc, ảnh và tệp.
 - Hàng đợi, hẹn giờ, phân loại thư mục, theo dõi clipboard, xem trước file ZIP, ngủ hoặc tắt máy khi xong.
+- Cài đặt gói trong một trang. Những gì ứng dụng tự lo được thì không bắt bạn chỉnh; giới hạn tốc độ, khung giờ và proxy nằm trong mục Nâng cao.
 - Giao diện sáng và tối, tiếng Việt và tiếng Anh.
 
 <div align="center">
@@ -65,7 +66,7 @@ CapyLoad chia file thành nhiều phần, tải cùng lúc qua nhiều kết n�
 
 ## Cài đặt
 
-1. Tải `CapyLoad_x.y.z_x64-setup.exe` từ [bản mới nhất](https://github.com/CodeForFee/CapyLoad/releases/latest) rồi chạy.
+1. Tải ứng dụng từ [trang tải](https://codeforfee.github.io/CapyLoad/download.html) rồi chạy. Trang đó có hướng dẫn từng bước kèm hình cho cả ứng dụng và tiện ích.
 2. Bộ cài chưa có chứng chỉ ký số nên Windows có thể cảnh báo. Chọn **Thông tin thêm**, rồi **Vẫn chạy**.
 3. Các bản sau được báo ngay trong ứng dụng. Bản cập nhật chỉ được cài khi chữ ký hợp lệ.
 
@@ -76,7 +77,7 @@ CapyLoad chia file thành nhiều phần, tải cùng lúc qua nhiều kết n�
 3. Chọn **Tải tiện ích đã giải nén** rồi chọn thư mục đó.
 
 Chỉ làm một lần. Khi ứng dụng cập nhật, từ cửa sổ hay từ nút trong tiện ích, tiện ích tự nạp bản mới.
-Bản phát hành vẫn có tiện ích dạng zip, nhưng bản nạp từ zip không tự cập nhật.
+Trang tải cũng có tiện ích dạng zip, nhưng bản nạp từ zip không tự cập nhật.
 
 ## Hiệu năng
 
@@ -128,13 +129,16 @@ Test dùng mạng thật được đánh dấu `ignored`.
 | `src-tauri` | Ứng dụng Windows: khay, cầu nối trình duyệt, cập nhật |
 | `ui` | Giao diện, Svelte 5 |
 | `extension` | Tiện ích Chrome và Edge, Manifest V3 |
-| `docs` | Trang giới thiệu. `pnpm demo` dựng lại bản dùng thử của app trên trang |
+| `docs` | Trang giới thiệu và trang tải. `pnpm demo` dựng lại bản dùng thử của app trên trang |
 
 <details>
 <summary>Phát hành</summary>
 
 1. Tăng phiên bản trong `Cargo.toml`, `src-tauri/tauri.conf.json`, `package.json` và `extension/manifest.json`.
 2. Chạy `pnpm release "Nội dung thay đổi"`, rồi chạy lệnh `gh release create` được in ra.
+3. Phát hành xong mới đẩy `docs` lên `main`: trang tải trỏ thẳng tới bộ cài của bản đó.
+
+`latest.json` trong bản phát hành là nơi ứng dụng đã cài tìm bản mới và chữ ký của nó. Đừng xóa.
 
 Khóa ký nằm ngoài repo. Mất khóa thì các máy đã cài không cập nhật được nữa.
 
