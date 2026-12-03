@@ -1,39 +1,143 @@
+<div align="center">
+
+<img src="docs/icon.png" width="104" alt="CapyLoad icon" />
+
 # CapyLoad
 
-Trình quản lý tải miễn phí cho Windows 10/11: nhanh, nhẹ, một màu. Tauri 2 + Rust, Svelte 5.
+**A free, fast and light download manager for Windows.**
 
-- Trang giới thiệu: https://codeforfee.github.io/CapyLoad/
-- Tải về: https://github.com/CodeForFee/CapyLoad/releases/latest
+[![Release](https://img.shields.io/github/v/release/CodeForFee/CapyLoad?color=b9650f&label=release)](https://github.com/CodeForFee/CapyLoad/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/CodeForFee/CapyLoad/total?color=b9650f)](https://github.com/CodeForFee/CapyLoad/releases)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-191815)
+![Rust, Tauri 2, Svelte 5](https://img.shields.io/badge/Rust-Tauri%202%20%C2%B7%20Svelte%205-191815)
 
-HTTP(S) đa luồng, FTP/FTPS, SFTP, WebDAV, torrent/magnet, HLS, DASH, trang video, Metalink, link chia sẻ công khai.
+[Download](https://github.com/CodeForFee/CapyLoad/releases/latest) ·
+[Website](https://codeforfee.github.io/CapyLoad/) ·
+[Report a problem](https://github.com/CodeForFee/CapyLoad/issues) ·
+[Tiếng Việt](README.vi.md)
 
-## Chạy
+<img src="docs/app.png" width="760" alt="CapyLoad's main window with several downloads running" />
+
+</div>
+
+## Overview
+
+CapyLoad splits a file into parts, fetches them over many connections at once, and puts them back together intact. It finds the right number of connections by itself, so there is nothing to tune. Everything it needs is in the installer. There is no account, no tracking and no advertising.
+
+## Features
+
+**Speed**
+- Up to 128 connections per file. A connection that finishes early takes over half of the largest unfinished part.
+- The number of connections grows while that still helps, and drops when a server asks for less.
+- No speed limit by default. Several mirrors and network cards can be used at once.
+
+**Reliability**
+- Resumes after a crash or power cut: only data safely written to disk counts as done.
+- Checks that the server still has the same file before continuing. If it changed, CapyLoad asks instead of joining two versions.
+- An expired link can be replaced without losing what is already there.
+
+**Video**
+- A bar on the video itself: choose 4K, Full HD, HD, audio, MP3 or subtitles.
+- Picture and sound delivered separately are joined without re-encoding.
+- HLS streams and DASH, with the quality you choose.
+
+**Everyday use**
+- Takes over browser downloads in Chrome and Edge, one site at a time if you prefer.
+- Queue, schedule, categories, clipboard watching, previews of ZIP contents, sleep or shut down when done.
+- Light and dark, Vietnamese and English.
+
+<div align="center">
+<img src="docs/bar.png" width="640" alt="The download bar on a video, listing qualities and sizes" />
+<br /><sub>Video shown: Big Buck Bunny © Blender Foundation, CC BY 3.0</sub>
+</div>
+
+## Supported sources
+
+| Type | Details |
+|---|---|
+| Web | HTTP, HTTPS, WebDAV, Metalink, IPFS through a gateway |
+| File servers | FTP, FTPS, SFTP |
+| Torrents | Magnet links and `.torrent` files, with file selection |
+| Streams | HLS (`.m3u8`), DASH (`.mpd`) |
+| Video pages | YouTube, Facebook, Instagram, TikTok, X and others known to yt-dlp |
+| Shared links | Public files on Google Drive, Dropbox and OneDrive |
+
+## Installation
+
+1. Download `CapyLoad_x.y.z_x64-setup.exe` from the [latest release](https://github.com/CodeForFee/CapyLoad/releases/latest) and run it.
+2. The installer has no code-signing certificate yet, so Windows may warn you. Choose **More info**, then **Run anyway**.
+3. Later versions are offered inside the app. An update is installed only if its signature is valid.
+
+### Browser extension
+
+1. Download `CapyLoad-extension-x.y.z.zip` from the same release and extract it to a folder you will keep.
+2. Open `chrome://extensions` or `edge://extensions` and turn on **Developer mode**.
+3. Choose **Load unpacked** and select that folder.
+
+After updating the app, update the extension as well: the two are released together.
+
+## Performance
+
+| Test | CapyLoad | aria2 `-x16` |
+|---|---:|---:|
+| 512 MB, simulated server, 100 ms delay, 3 MB/s per connection | **3.4 s** | 11.7 s |
+
+CapyLoad is ahead when a server limits each connection and allows many of them. When a server allows only one or two, it performs like any other client. No program can exceed your line or a server's own limits.
+
+Started in the tray, the app uses about 5 MB of memory: the interface is loaded only when you open the window.
+
+## Privacy and security
+
+- The app contacts GitHub to look for updates. Otherwise it connects only where your downloads require.
+- Saved passwords and cookies are encrypted with Windows DPAPI.
+- Finished files carry the Windows "downloaded from the Internet" mark, so Defender and SmartScreen still check them.
+- The browser talks to the app through a named pipe that only your Windows account can open.
+
+## Limitations
+
+- Windows 10 and 11, 64-bit. The extension supports Chrome and Edge.
+- DRM-protected video is not supported, and CapyLoad does not bypass CAPTCHAs or paid limits.
+- Video sites change often. If one stops working, please [report it](https://github.com/CodeForFee/CapyLoad/issues).
+
+Please download only what you have the right to keep.
+
+## Building from source
+
+Requirements: Windows, [Rust](https://rustup.rs) (stable, MSVC), Visual Studio Build Tools, Node.js and pnpm.
 
 ```powershell
 pnpm install
-pnpm tools        # yt-dlp, ffmpeg, QuickJS vào src-tauri/tools, có kiểm mã băm
+pnpm tools        # yt-dlp, FFmpeg and QuickJS, verified by hash
 pnpm tauri dev
 ```
 
-## Kiểm thử
+Tests:
 
 ```powershell
 cargo test --workspace
+node scripts/test-media.mjs
 ```
 
-Test dùng mạng thật nằm sau `--ignored`.
+Tests that use the real network are marked `ignored`.
 
-## Phát hành
+| Folder | Contents |
+|---|---|
+| `crates/engine` | Download engine, independent of Tauri |
+| `src-tauri` | Windows app: tray, browser bridge, updates |
+| `ui` | Interface, Svelte 5 |
+| `extension` | Chrome and Edge extension, Manifest V3 |
+| `docs` | Website |
 
-1. Tăng `version` trong `Cargo.toml`, `src-tauri/tauri.conf.json`, `package.json`.
-2. `pnpm release "Nội dung thay đổi"`, rồi chạy lệnh `gh release create` được in ra.
+<details>
+<summary>Releasing</summary>
 
-Khóa ký nằm ở `~/.tauri/capyload.key`, không bao giờ đưa vào repo. Mất khóa thì các máy đã cài không cập nhật được nữa.
+1. Raise the version in `Cargo.toml`, `src-tauri/tauri.conf.json`, `package.json` and `extension/manifest.json`.
+2. Run `pnpm release "What changed"`, then the `gh release create` command it prints.
 
-## Cấu trúc
+The signing key stays outside the repository. Without it, installed copies can no longer be updated.
 
-- `crates/engine`: toàn bộ logic tải, không phụ thuộc Tauri
-- `src-tauri`: vỏ app, khay, cầu nối trình duyệt, cập nhật
-- `ui`: giao diện
-- `extension`: tiện ích Chrome/Edge (MV3)
-- `docs`: trang giới thiệu (GitHub Pages)
+</details>
+
+## Acknowledgements
+
+CapyLoad ships [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org) and [QuickJS-NG](https://github.com/quickjs-ng/quickjs) unchanged, as separate programs under their own licences. See [THIRD_PARTY.txt](src-tauri/THIRD_PARTY.txt).
