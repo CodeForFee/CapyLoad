@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..');
-const REPO = 'CodeForFee/CapyLoad-releases';
+const REPO = 'CodeForFee/CapyLoad';
 const version = readFileSync(join(root, 'Cargo.toml'), 'utf8').match(/^version = "([^"]+)"/m)[1];
 const notes = process.argv[2] ?? '';
 const key = join(homedir(), '.tauri', 'capyload.key');

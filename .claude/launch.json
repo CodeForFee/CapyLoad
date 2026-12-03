@@ -2,6 +2,6 @@
   "version": "0.0.1",
   "configurations": [
     { "name": "ui", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev"], "port": 5199 },
-    { "name": "site", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "5210", "--bind", "127.0.0.1", "--directory", "site"], "port": 5210 }
+    { "name": "site", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "5210", "--bind", "127.0.0.1", "--directory", "docs"], "port": 5210 }
   ]
 }

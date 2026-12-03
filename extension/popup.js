@@ -1,57 +1,191 @@
 const $ = (id) => document.getElementById(id);
-const msg = (k) => chrome.i18n.getMessage(k);
-for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = msg(el.dataset.i18n);
+const DEFAULTS = { on: true, minKB: 512, skipExt: 'crx torrent', skipHosts: [], lang: null };
+const SITE = 'https://codeforfee.github.io/CapyLoad/';
+const ask = (m) => chrome.runtime.sendMessage(m).catch((e) => ({ ok: false, error: e.message }));
+const size = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : `${Math.max(0.1, n / 1048576).toFixed(n < 104857600 ? 1 : 0)} MB`);
+const save = (o) => chrome.storage.local.set(o);
+const NS = 'http://www.w3.org/2000/svg';
 
-const DEFAULTS = { on: true, minKB: 512, skipExt: 'crx torrent', skipHosts: [] };
-const size = (n) => (n ? `${(n / 1048576).toFixed(1)} MB` : '');
+let o, tab, host = '', connected = null;
 
-(async () => {
-  const o = { ...DEFAULTS, ...(await chrome.storage.local.get(Object.keys(DEFAULTS))) };
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  let host = '';
-  try { host = new URL(tab.url).hostname; } catch {}
+function icon(id, cls) {
+  const s = document.createElementNS(NS, 'svg'), u = document.createElementNS(NS, 'use');
+  u.setAttribute('href', `#i-${id}`);
+  if (cls) s.classList.add(cls);
+  s.append(u);
+  return s;
+}
 
-  $('on').checked = o.on;
-  $('on').onchange = () => chrome.storage.local.set({ on: $('on').checked });
-  $('site').checked = !o.skipHosts.includes(host);
-  $('site').disabled = !host;
-  $('site').onchange = () => {
-    const skipHosts = o.skipHosts.filter((h) => h !== host);
-    if (!$('site').checked) skipHosts.push(host);
-    o.skipHosts = skipHosts;
-    chrome.storage.local.set({ skipHosts });
-  };
-  $('minKB').value = o.minKB;
-  $('minKB').onchange = () => chrome.storage.local.set({ minKB: Math.max(0, Number($('minKB').value) || 0) });
-  $('skipExt').value = o.skipExt;
-  $('skipExt').onchange = () => chrome.storage.local.set({ skipExt: $('skipExt').value });
-  $('open').onclick = () => chrome.runtime.sendMessage({ cmd: 'show' });
+function label(el, text) {
+  el.title = text;
+  el.setAttribute('aria-label', text);
+}
 
+function speak() {
+  document.documentElement.lang = $('lang').value;
+  for (const el of document.querySelectorAll('[data-t]')) el.textContent = tr(el.dataset.t);
+  for (const el of document.querySelectorAll('[data-title]')) label(el, tr(el.dataset.title));
+  label($('gear'), tr('settings'));
+  label($('back'), tr('back'));
+  $('siteName').textContent = host ? tr('onSite').replace('{0}', host) : tr('noSite');
+  $('title').textContent = document.body.classList.contains('set') ? tr('settings') : 'CapyLoad';
+  status();
+  drawHosts();
+}
+
+function status() {
+  const s = $('state');
+  s.className = connected === null ? 'wait' : connected ? 'on' : '';
+  s.lastElementChild.textContent = tr(connected === null ? 'connecting' : connected ? 'connected' : 'lostTitle');
+  $('lost').hidden = connected !== false;
+}
+
+async function connect() {
+  connected = null;
+  status();
+  connected = (await ask({ cmd: 'ping' }))?.ok === true;
+  status();
+}
+
+/** Busy, then a tick or a shake; the server side decides. */
+async function act(b, job) {
+  if (b.disabled) return;
+  b.disabled = true;
+  b.classList.add('busy');
+  const r = await job();
+  b.classList.remove('busy');
+  if (r?.ok) {
+    b.classList.add('ok');
+    return true;
+  }
+  b.classList.add('bad');
+  b.title = r?.error ?? '';
+  setTimeout(() => b.classList.remove('bad'), 350);
+  b.disabled = false;
+  return false;
+}
+
+const media = (m) => ask({ cmd: 'media', headers: [['Referer', tab.url], ['User-Agent', navigator.userAgent]], ...m });
+
+function row(m, n) {
+  // Everything here comes from web pages: textContent only.
+  const audio = /^audio/i.test(m.type ?? '');
+  const el = document.createElement('div');
+  el.className = 'item';
+  el.style.setProperty('--n', Math.min(n, 8));
+  const ic = document.createElement('span');
+  ic.className = 'ic';
+  ic.append(icon(audio ? 'Music' : 'Video'));
+  const mid = document.createElement('div'), name = document.createElement('b'), info = document.createElement('small');
+  name.className = 'clip';
+  name.textContent = m.stream ? tab.title || m.name : m.name || m.type;
+  name.title = m.url;
+  info.textContent = m.stream ? `${tr('stream')} · ${/\.mpd|dash/i.test(m.url + m.type) ? 'DASH' : 'HLS'}` : size(m.total);
+  mid.append(name, info);
+  const b = document.createElement('button');
+  b.className = 'get';
+  label(b, `${tr('get')}: ${name.textContent}`);
+  const tick = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+  tick.setAttribute('viewBox', '0 0 16 16');
+  tick.classList.add('tick');
+  p.setAttribute('pathLength', '1');
+  p.setAttribute('d', 'm4.2 8.4 2.6 2.6 5-5.6');
+  tick.append(p);
+  b.append(icon('down'), tick);
+  b.onclick = () => act(b, () => media({ url: m.url, kind: m.kind, name: m.stream ? (tab.title || '').slice(0, 120) || null : null }));
+  el.append(ic, mid, b);
+  return el;
+}
+
+async function drawMedia() {
   const key = `tab${tab.id}`;
   const list = (await chrome.storage.session.get(key))[key] ?? [];
   $('none').hidden = list.length > 0;
-  for (const m of list) {
-    // Page-controlled text: only ever as textContent.
-    const li = document.createElement('li');
-    const name = document.createElement('span');
-    name.textContent = m.name || m.type;
-    name.title = m.url;
-    const info = document.createElement('span');
-    info.className = 'dim';
-    info.textContent = m.stream ? 'HLS/DASH' : size(m.total);
-    const b = document.createElement('button');
-    b.textContent = msg('get');
-    b.onclick = async () => {
-      b.disabled = true;
-      const headers = [['Referer', tab.url], ['User-Agent', navigator.userAgent]];
-      const r = await chrome.runtime.sendMessage({ cmd: 'media', url: m.url, kind: m.kind, name: m.stream ? (tab.title || '').slice(0, 120) || null : null, headers });
-      b.textContent = r?.ok ? msg('sent') : msg('get');
-      b.disabled = !!r?.ok;
-      if (!r?.ok) b.title = r?.error ?? '';
-    };
-    li.append(name, info, b);
-    $('media').append(li);
-  }
-  const r = await chrome.runtime.sendMessage({ cmd: 'ping' });
-  $('warn').hidden = r?.ok === true;
+  $('media').replaceChildren(...list.map(row));
+}
+
+function drawHosts() {
+  $('hosts').replaceChildren(
+    ...(o.skipHosts.length
+      ? o.skipHosts.map((h) => {
+          const b = document.createElement('button');
+          b.append(h, icon('x'));
+          label(b, `${tr('remove')}: ${h}`);
+          b.onclick = () => setHosts(o.skipHosts.filter((x) => x !== h));
+          return b;
+        })
+      : [tr('noHosts')]),
+  );
+}
+
+function setHosts(list) {
+  o.skipHosts = list;
+  save({ skipHosts: list });
+  $('site').checked = !list.includes(host);
+  drawHosts();
+}
+
+function pane(settings) {
+  document.body.classList.toggle('set', settings);
+  $('home').inert = settings;
+  $('settings').inert = !settings;
+  $('back').hidden = !settings;
+  $('logo').hidden = $('gear').hidden = settings;
+  $('title').textContent = settings ? tr('settings') : 'CapyLoad';
+}
+
+function dimSite() {
+  $('siteRow').classList.toggle('off', !o.on);
+  $('site').disabled = !host || !o.on;
+}
+
+(async () => {
+  o = { ...DEFAULTS, ...(await chrome.storage.local.get(Object.keys(DEFAULTS))) };
+  $('lang').value = await loadWords(o.lang);
+  [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  try {
+    const u = new URL(tab.url);
+    if (/^https?:$/.test(u.protocol)) host = u.hostname;
+  } catch {}
+
+  $('on').checked = o.on;
+  $('site').checked = !o.skipHosts.includes(host);
+  $('minMB').value = +(o.minKB / 1024).toFixed(2);
+  $('skipExt').value = o.skipExt;
+  $('page').disabled = $('all').disabled = !host;
+  dimSite();
+  speak();
+
+  $('on').onchange = () => {
+    o.on = $('on').checked;
+    save({ on: o.on });
+    dimSite();
+  };
+  $('site').onchange = () => setHosts($('site').checked ? o.skipHosts.filter((h) => h !== host) : [...o.skipHosts, host]);
+  $('minMB').onchange = () => save({ minKB: Math.max(0, Math.round((Number($('minMB').value) || 0) * 1024)) });
+  $('skipExt').onchange = () => save({ skipExt: $('skipExt').value });
+  $('lang').onchange = async () => {
+    await save({ lang: $('lang').value });
+    await loadWords($('lang').value);
+    speak();
+    drawMedia();
+    ask({ cmd: 'menus' });
+  };
+  $('gear').onclick = () => pane(true);
+  $('back').onclick = () => pane(false);
+  $('open').onclick = async () => (await act($('open'), () => ask({ cmd: 'show' }))) && window.close();
+  $('page').onclick = async () => {
+    const b = $('page'), ok = await act(b, () => media({ url: tab.url, kind: 'site', name: null }));
+    b.querySelector('span').textContent = tr(ok ? 'sent' : 'getPage');
+  };
+  $('all').onclick = async () => {
+    if (!(await act($('all'), () => ask({ cmd: 'all', tabId: tab.id })))) label($('all'), tr('noLinks'));
+  };
+  $('install').onclick = () => chrome.tabs.create({ url: SITE });
+  $('retry').onclick = connect;
+  // Media keeps arriving while the popup is open.
+  chrome.storage.session.onChanged.addListener((c) => c[`tab${tab.id}`] && drawMedia());
+
+  await drawMedia();
+  connect();
 })();

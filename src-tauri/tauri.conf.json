@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "CapyLoad",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "identifier": "app.capyload.desktop",
   "build": {
     "frontendDist": "../ui/dist",
@@ -50,7 +50,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU1OTgzM0YyNEIyMUI3OUMKUldTY3R5Rkw4ak9ZNWRsakFpL0RyNlVvb0FQenE4MHphTUk2aGdIRHgra3RxT1A2NEZXUUQ3L1IK",
       "endpoints": [
-        "https://github.com/CodeForFee/CapyLoad-releases/releases/latest/download/latest.json"
+        "https://github.com/CodeForFee/CapyLoad/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

@@ -1,3 +1,5 @@
+importScripts('i18n.js');
+
 const HOST = 'app.capyload.host';
 const DEFAULTS = { on: true, minKB: 512, skipExt: 'crx torrent', skipHosts: [] };
 const KEEP = new Set(['cookie', 'referer', 'user-agent', 'authorization', 'origin', 'accept-language']);
@@ -54,10 +56,27 @@ chrome.downloads.onCreated.addListener(async (item) => {
   if (ok) {
     await chrome.downloads.cancel(item.id).catch(() => {});
     await chrome.downloads.erase({ id: item.id }).catch(() => {});
+    caught();
   } else {
     await chrome.downloads.resume(item.id).catch(() => {});
   }
 });
+
+// ---- What the toolbar button says: a tick for a moment after a catch, otherwise how many videos are here.
+const ACCENT = '#b9650f';
+chrome.action.setBadgeBackgroundColor({ color: ACCENT });
+chrome.action.setBadgeTextColor({ color: '#ffffff' });
+async function caught() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab) return;
+  await chrome.action.setBadgeText({ tabId: tab.id, text: '✓' }).catch(() => {});
+  setTimeout(() => count(tab.id), 2500);
+}
+async function count(tabId) {
+  const key = `tab${tabId}`;
+  const n = ((await chrome.storage.session.get(key))[key] ?? []).length;
+  chrome.action.setBadgeText({ tabId, text: n ? String(n) : '' }).catch(() => {});
+}
 
 // ---- Media on the page.
 const STREAM = /mpegurl|dash\+xml/i;
@@ -67,8 +86,7 @@ async function remember(tabId, m) {
   if (list.some((x) => x.url === m.url)) return;
   list.push(m);
   await chrome.storage.session.set({ [key]: list.slice(-30) });
-  chrome.action.setBadgeText({ tabId, text: String(Math.min(list.length, 30)) }).catch(() => {});
-  chrome.action.setBadgeBackgroundColor({ tabId, color: '#f2b632' }).catch(() => {});
+  count(tabId);
 }
 // Two quick writes must not overwrite each other.
 let chain = Promise.resolve();
@@ -107,17 +125,31 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       ? send({ cmd: 'add', url: m.url, kind: m.kind, name: m.name, headers: seen.get(m.url)?.headers ?? m.headers ?? [], html: true })
       : m.cmd === 'ping' || m.cmd === 'show'
         ? send({ cmd: m.cmd })
-        : Promise.reject(new Error('unknown'));
+        : m.cmd === 'all'
+          ? grab(m.tabId)
+          : m.cmd === 'menus'
+            ? menus()
+            : Promise.reject(new Error('unknown'));
   job.then(reply, (e) => reply({ ok: false, error: e.message }));
   return true;
 });
 
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: 'link', title: chrome.i18n.getMessage('menuLink'), contexts: ['link', 'video', 'audio', 'image'] });
-    chrome.contextMenus.create({ id: 'all', title: chrome.i18n.getMessage('menuAll'), contexts: ['page'] });
+async function menus() {
+  await loadWords((await chrome.storage.local.get('lang')).lang);
+  await chrome.contextMenus.removeAll();
+  chrome.contextMenus.create({ id: 'link', title: tr('menuLink'), contexts: ['link', 'video', 'audio', 'image'] });
+  chrome.contextMenus.create({ id: 'all', title: tr('menuAll'), contexts: ['page'] });
+  return { ok: true };
+}
+chrome.runtime.onInstalled.addListener(menus);
+
+async function grab(tabId) {
+  const [{ result }] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => [...new Set([...document.links].map((a) => a.href))].filter((u) => /^https?:/i.test(u) && /\.[a-z0-9]{2,5}$/i.test(new URL(u).pathname) && !/\.(html?|php|aspx?|jsp)$/i.test(new URL(u).pathname)),
   });
-});
+  return result.length ? send({ cmd: 'batch', urls: result }) : { ok: false, error: 'none' };
+}
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (tab?.incognito) return;
   try {
@@ -127,11 +159,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       const r = await send({ cmd: 'add', url, html: true, headers: [['Referer', info.pageUrl], ['User-Agent', navigator.userAgent]] });
       if (!r?.ok) throw new Error(r?.error);
     } else {
-      const [{ result }] = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        func: () => [...new Set([...document.links].map((a) => a.href))].filter((u) => /^https?:/i.test(u) && /\.[a-z0-9]{2,5}$/i.test(new URL(u).pathname) && !/\.(html?|php|aspx?|jsp)$/i.test(new URL(u).pathname)),
-      });
-      if (result.length) await send({ cmd: 'batch', urls: result });
+      await grab(tab.id);
     }
   } catch {
     // The app could not take it, so let the browser do it.

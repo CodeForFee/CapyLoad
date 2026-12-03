@@ -23,7 +23,7 @@ Route by capability first, then cheapest. Delete rows for models this project do
 
 | model | scope (file globs) | task | since (UTC) | status |
 |---|---|---|---|---|
-| — | nothing claimed | — | — | the whole repo is free |
+| claude-opus-5-5 (4029c81d) | extension/** | Redesign the browser extension popup | 2026-12-03T04:23Z | wip |
 
 One owner per file. If your scope overlaps an open row, do not edit — see AGENTS.md.
 

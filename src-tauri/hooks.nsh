@@ -1,6 +1,5 @@
 ; Everything the app writes outside its own folder.
-; Reinstalling runs the old uninstaller too, and it can finish after the new version has started:
-; only clean up when the program is really gone.
+; Only when the program is really gone: a reinstall may run the old uninstaller too.
 !macro NSIS_HOOK_POSTUNINSTALL
   ${IfNot} ${FileExists} "$INSTDIR\capyload.exe"
     DeleteRegKey HKCU "Software\Google\Chrome\NativeMessagingHosts\app.capyload.host"
