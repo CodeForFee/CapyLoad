@@ -1,8 +1,9 @@
 <script>
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { tick } from 'svelte';
   import { flip } from 'svelte/animate';
   import { fade, slide } from 'svelte/transition';
-  import { app, boot, isLink, nameOf, run, t, toast, typeOf } from './state.svelte.js';
+  import { AREAS, app, areaOf, boot, isLink, nameOf, onNew, run, t, theme, toast, typeOf } from './state.svelte.js';
   import { dockIn, ms, pop, unfold } from './motion.js';
   import Icon from './Icon.svelte';
   import Row from './Row.svelte';
@@ -16,6 +17,15 @@
   import LinkDialog from './LinkDialog.svelte';
   import ZipDialog from './ZipDialog.svelte';
 
+  onNew((ids) => {
+    const list = app.items.filter((i) => ids.includes(i.id));
+    if (!list.length) return;
+    if (!list.every((i) => matches(i, app.filter))) app.filter = 'all';
+    if (!list.every((i) => app.area === 'all' || areaOf(i) === app.area)) app.area = 'all';
+    app.query = '';
+    app.selected = list.map((i) => i.id);
+    tick().then(() => document.getElementById(`row-${app.selected[0]}`)?.scrollIntoView({ block: 'nearest' }));
+  });
   boot();
 
   const win = getCurrentWindow();
@@ -23,9 +33,12 @@
   const matches = (i, f) => !TABS[f] || TABS[f].includes(i.status);
   // The type is searchable too: "video", "nhạc".
   const found = (i, q) => !q || `${nameOf(i)} ${t(typeOf(i))}`.toLowerCase().includes(q);
+  // Only areas that have something; a single one needs no choice.
+  const areas = $derived(Object.keys(AREAS).filter((a) => app.items.some((i) => areaOf(i) === a)));
+  const here = $derived(app.items.filter((i) => matches(i, app.filter)));
   const shown = $derived(
-    app.items
-      .filter((i) => matches(i, app.filter) && found(i, app.query.trim().toLowerCase()))
+    here
+      .filter((i) => (app.area === 'all' || areaOf(i) === app.area) && found(i, app.query.trim().toLowerCase()))
       .sort((a, b) => (b.status === 'running') - (a.status === 'running') || b.id - a.id),
   );
   const picked = $derived(app.items.filter((i) => app.selected.includes(i.id)));
@@ -46,18 +59,10 @@
     const el = tabs[app.filter];
     if (el) pill = { x: el.offsetLeft, w: el.offsetWidth };
   });
+  $effect(theme);
   $effect(() => {
-    const dark = matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => {
-      const th = app.settings.theme;
-      document.documentElement.dataset.theme = th === 'light' || th === 'dark' ? th : dark.matches ? 'dark' : 'light';
-    };
-    apply();
-    dark.addEventListener('change', apply);
-    return () => dark.removeEventListener('change', apply);
-  });
-  $effect(() => {
-    document.documentElement.lang = app.settings.lang ?? 'vi';
+    // The last one of its kind was removed.
+    if (app.area !== 'all' && (areas.length < 2 || !areas.includes(app.area))) app.area = 'all';
   });
 
   function select(i, e) {
@@ -179,6 +184,14 @@
 
 <main>
   <div class="stage">
+  {#if areas.length > 1}
+    <div class="areas" role="group" aria-label={t('a_media')}>
+      {#each ['all', ...areas] as a (a)}
+        {@const n = a === 'all' ? here.length : here.filter((i) => areaOf(i) === a).length}
+        <button aria-pressed={app.area === a} onclick={() => ((app.area = a), (app.selected = []))}>{#if a !== 'all'}<Icon name={AREAS[a]} size={14} />{/if}{t('a_' + a)}<span class="n">{n}</span></button>
+      {/each}
+    </div>
+  {/if}
   <!-- svelte-ignore a11y_click_events_have_key_events: Escape clears the selection -->
   <div class="list" role="listbox" aria-multiselectable="true" aria-label={t('f_all')} tabindex="-1" onclick={(e) => e.target === e.currentTarget && clear()}>
     <div class="col">
@@ -238,8 +251,13 @@
   .swap { display: grid; animation: swap 0.22s ease-out; }
   @keyframes swap { from { scale: 0.5; opacity: 0; } }
   main { overflow: hidden; display: flex; min-height: 0; height: calc(100% - 56px); }
-  .stage { position: relative; flex: 1; min-width: 0; }
-  .list { height: 100%; overflow-y: auto; padding: 4px 16px 92px; }
+  .stage { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .areas { display: flex; gap: 4px; flex: none; width: 100%; max-width: 892px; margin: 0 auto; padding: 0 16px 6px; overflow-x: auto; scrollbar-width: none; }
+  .areas button { display: flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 99px; background: none; color: var(--dim); font-size: 12.5px; flex: none; }
+  .areas button:hover { background: var(--hover); color: var(--text); }
+  .areas button[aria-pressed='true'] { background: var(--press); color: var(--text); }
+  .areas .n { margin-left: 0; }
+  .list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 92px; }
   .list::-webkit-scrollbar-thumb { background-color: transparent; }
   .list:hover::-webkit-scrollbar-thumb { background-color: var(--track); }
   .col { max-width: 860px; margin: 0 auto; }
@@ -262,6 +280,7 @@
     .find { flex: 1; }
     .find input, .find input:focus { width: 100%; }
     main { position: relative; height: calc(100% - 88px); }
+    .areas { padding: 2px 8px 4px; }
     .list { padding: 4px 8px 84px; }
     .side { position: absolute; inset: auto 0 0; z-index: 6; padding: 0 10px 10px; display: grid; max-height: 100%; }
     .toast { left: 10px; right: 10px; width: auto; margin: 0; }

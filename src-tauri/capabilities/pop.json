@@ -1,0 +1,6 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pop",
+  "windows": ["pop"],
+  "permissions": ["core:event:default", "core:window:allow-close"]
+}

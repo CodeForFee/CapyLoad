@@ -30,8 +30,8 @@ let items = [
 ];
 if (query.has('empty')) items = [];
 const settings = {
-  dir: 'D:\\Downloads', categorize: true, maxParallel: 3, maxConns: 128, limit: 0, proxy: '',
-  seedRatio: 1, doh: false, localAddrs: '', autostart: false, clipboard: false, schedule: false, startAt: '01:00', stopAt: '06:00', whenDone: '', lang: start, theme: 'system', notify: true,
+  dir: 'D:\\Downloads', categorize: true, maxParallel: query.has('own') ? 2 : 0, maxConns: 128, limit: 0, proxy: '',
+  seedRatio: 1, doh: query.has('own'), onNew: 'both', localAddrs: '', autostart: false, clipboard: false, schedule: false, startAt: '01:00', stopAt: '06:00', whenDone: '', lang: start, theme: 'system', notify: true,
 };
 let lang = start, next = 100;
 
@@ -63,7 +63,9 @@ function add({ url, name, format = '', dir, size }) {
 
 const handlers = {
   boot: () => ({ items: items.map((i) => ({ ...i })), settings: { ...settings }, version: __VERSION__ }),
-  net_check: () => null,
+  // `?pop`: the small window; `?new`: the app; both with one download that just arrived.
+  take_new: () => (query.has('pop') || query.has('new') ? [2] : []),
+  net_check: () => (query.has('slow') ? 'Disabled' : null),
   update_check: () => (query.has('update') ? { version: '0.3.0', notes: '' } : null),
   update_download: async () => {
     for (let k = 0; k <= 20; k++) {
@@ -107,7 +109,7 @@ const handlers = {
     throw SAY[lang].pick;
   },
 };
-mockWindows('main');
+mockWindows(query.has('pop') ? 'pop' : 'main');
 mockIPC((cmd, args) => {
   if (cmd === 'plugin:event|listen') {
     (listeners[args.event] ??= []).push(args.handler);
@@ -118,7 +120,7 @@ mockIPC((cmd, args) => {
 
 setInterval(() => {
   const busy = items.filter((i) => i.status === 'running');
-  for (const i of items.filter((i) => i.status === 'queued').slice(0, Math.max(0, settings.maxParallel - busy.length))) {
+  for (const i of items.filter((i) => i.status === 'queued').slice(0, Math.max(0, (settings.maxParallel || 3) - busy.length))) {
     i.status = 'running';
     changed(i);
   }

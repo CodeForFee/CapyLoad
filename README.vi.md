@@ -29,7 +29,7 @@ CapyLoad chia file thành nhiều phần, tải cùng lúc qua nhiều kết n�
 **Tốc độ**
 - Tối đa 128 kết nối mỗi file. Kết nối nào xong sớm sẽ nhận một nửa phần dài nhất còn dở.
 - Số kết nối tăng khi còn nhanh thêm, và giảm khi máy chủ yêu cầu.
-- Mặc định không giới hạn tốc độ. Dùng được nhiều mirror và nhiều card mạng cùng lúc.
+- Mặc định không giới hạn tốc độ. Dùng được nhiều mirror cùng lúc, và số lượt tải song song tự điều chỉnh.
 
 **Độ tin cậy**
 - Tải tiếp sau khi treo máy hoặc mất điện: chỉ dữ liệu đã ghi chắc xuống ổ đĩa mới tính là xong.
@@ -43,6 +43,7 @@ CapyLoad chia file thành nhiều phần, tải cùng lúc qua nhiều kết n�
 
 **Sử dụng hằng ngày**
 - Nhận lượt tải từ Chrome và Edge, bật tắt theo từng trang.
+- Cửa sổ nhỏ báo khi trình duyệt gửi lượt tải sang, và danh sách chia theo video, nhạc, ảnh và tệp.
 - Hàng đợi, hẹn giờ, phân loại thư mục, theo dõi clipboard, xem trước file ZIP, ngủ hoặc tắt máy khi xong.
 - Giao diện sáng và tối, tiếng Việt và tiếng Anh.
 

@@ -12,6 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const AUTO_RETRIES: u32 = 10;
+/// Automatic number of downloads at once: always this many, more while the line has room to spare.
+const AUTO_BASE: usize = 3;
+const AUTO_MAX: usize = 8;
 /// Pseudo header: user and password from the link, stored with the same encryption as cookies.
 const LOGIN: &str = "x-capy-login";
 
@@ -74,6 +77,7 @@ impl Item {
 pub struct Settings {
     pub dir: PathBuf,
     pub categorize: bool,
+    /// 0 = automatic.
     pub max_parallel: usize,
     pub max_conns: usize,
     /// Bytes per second, 0 = unlimited.
@@ -95,6 +99,19 @@ pub struct Settings {
     pub stop_at: String,
     /// "", "sleep" or "shutdown" once the list is empty. Applies once.
     pub when_done: String,
+    /// A download arrived from the browser: "both", "pop" (small window), "open" (the app) or "none".
+    pub on_new: String,
+}
+
+/// How many may run now. `running`: what holds back each download that is running.
+fn slots(s: &Settings, running: &[Bottleneck]) -> usize {
+    match (s.max_parallel, running.len()) {
+        (0, n) if n < AUTO_BASE => AUTO_BASE,
+        // Servers are the limit everywhere, so one more costs the others nothing.
+        (0, n) if s.limit == 0 && running.iter().all(|b| *b == Bottleneck::Server) => (n + 1).min(AUTO_MAX),
+        (0, _) => AUTO_BASE,
+        (n, _) => n,
+    }
 }
 
 /// Minute of day from "HH:MM".
@@ -124,7 +141,7 @@ impl Default for Settings {
         Settings {
             dir: home.join("Downloads"),
             categorize: true,
-            max_parallel: 4,
+            max_parallel: 0,
             max_conns: 128,
             limit: 0,
             proxy: String::new(),
@@ -140,6 +157,7 @@ impl Default for Settings {
             start_at: "01:00".into(),
             stop_at: "06:00".into(),
             when_done: String::new(),
+            on_new: "both".into(),
         }
     }
 }
@@ -226,7 +244,11 @@ impl Manager {
     /// Must be called inside a tokio runtime; everything else may be called from any thread.
     pub fn open(db: &Path, notify: impl Fn(Event) + Send + Sync + 'static) -> Result<Arc<Manager>, Error> {
         let store = Store::open(db)?;
-        let settings = store.settings()?;
+        let mut settings = store.settings()?;
+        // The default before this became automatic.
+        if settings.max_parallel == 4 {
+            settings.max_parallel = 0;
+        }
         let mut items = store.items()?;
         for i in &mut items {
             // Interrupted by a crash or exit: pick up where it stopped.
@@ -268,7 +290,7 @@ impl Manager {
     }
 
     pub fn set_settings(self: &Arc<Self>, mut s: Settings) -> Result<(), Error> {
-        s.max_parallel = s.max_parallel.clamp(1, 64);
+        s.max_parallel = s.max_parallel.min(64);
         s.max_conns = s.max_conns.clamp(1, 256);
         self.store.save_settings(&s)?;
         self.limiter.set(s.limit);
@@ -468,7 +490,7 @@ impl Manager {
         Ok(())
     }
 
-    /// Apply the schedule; call now and then (and whenever settings change).
+    /// Apply the schedule and start what has room; call every few seconds (and whenever settings change).
     pub fn tick(self: &Arc<Self>) {
         {
             let mut st = self.st.lock().unwrap();
@@ -485,7 +507,8 @@ impl Manager {
         loop {
             let (item, stats, cancel) = {
                 let mut st = self.st.lock().unwrap();
-                if st.closing || st.halted || st.running.len() >= st.settings.max_parallel {
+                let held: Vec<Bottleneck> = st.running.values().map(|r| *r.stats.bottleneck.lock().unwrap()).collect();
+                if st.closing || st.halted || held.len() >= slots(&st.settings, &held) {
                     return;
                 }
                 let Some(i) = st.items.iter_mut().find(|i| i.status == Status::Queued) else { return };
@@ -702,6 +725,33 @@ fn is_track(name: &str, stem: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_slots() {
+        use Bottleneck::{Network, Server, Unknown};
+        let mut s = Settings::default();
+        assert_eq!(slots(&s, &[]), 3);
+        assert_eq!(slots(&s, &[Server; 3]), 4);
+        assert_eq!(slots(&s, &[Server; 8]), 8);
+        assert_eq!(slots(&s, &[Server, Server, Network]), 3, "the line is full");
+        assert_eq!(slots(&s, &[Server, Server, Server, Unknown]), 3, "a new one is still finding its speed");
+        s.limit = 1;
+        assert_eq!(slots(&s, &[Server; 3]), 3, "the user's own limit is the bottleneck");
+        s.max_parallel = 1;
+        assert_eq!(slots(&s, &[]), 1);
+    }
+
+    #[tokio::test]
+    async fn old_default_becomes_automatic() {
+        let dir = std::env::temp_dir().join(format!("capy-auto-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("capy.db");
+        for (stored, opened) in [(4, 0), (2, 2)] {
+            Store::open(&db).unwrap().save_settings(&Settings { max_parallel: stored, ..Settings::default() }).unwrap();
+            assert_eq!(Manager::open(&db, |_| {}).unwrap().settings().max_parallel, opened);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn schedule_window() {

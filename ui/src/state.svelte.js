@@ -4,7 +4,7 @@ import { langs } from './i18n.js';
 
 export const app = $state({
   ready: false, items: [], settings: {}, version: '', live: {}, hist: {},
-  filter: 'all', query: '', selected: [], dialog: null, toast: '', update: null,
+  filter: 'all', area: 'all', query: '', selected: [], dialog: null, toast: '', update: null,
 });
 
 export const t = (k, ...a) => {
@@ -65,6 +65,31 @@ export function errorOf(i) {
 }
 export const typeOf = (i) => (i.kind === 'site' || i.kind === 'hls') && !/\.\w{2,4}$/.test(nameOf(i)) ? (i.format === 'audio' ? 'Music' : 'Video') : byExt.get(nameOf(i).split('.').pop().toLowerCase()) ?? 'Other';
 
+/** What people look for, wider than the types: everything that is not media is a file. */
+export const AREAS = { video: 'Video', music: 'Music', image: 'Images', file: 'Archives' };
+export const areaOf = (i) => ({ Video: 'video', Music: 'music', Images: 'image' })[typeOf(i)] ?? 'file';
+
+/** Follows the setting, and Windows when the setting says so. */
+export function theme() {
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  const apply = () => {
+    const th = app.settings.theme;
+    document.documentElement.dataset.theme = th === 'light' || th === 'dark' ? th : dark.matches ? 'dark' : 'light';
+  };
+  apply();
+  document.documentElement.lang = app.settings.lang ?? 'vi';
+  dark.addEventListener('change', apply);
+  return () => dark.removeEventListener('change', apply);
+}
+
+/** Downloads that came from the browser and that this window has not shown yet. */
+let arrived = () => {};
+export const onNew = (f) => (arrived = f);
+async function pull() {
+  const ids = await invoke('take_new');
+  if (ids.length) arrived(ids);
+}
+
 export function bytes(n) {
   if (!n) return '0 B';
   const u = Math.min(4, Math.floor(Math.log(n) / Math.log(1024)));
@@ -119,8 +144,11 @@ export async function boot() {
     else app.items[k] = e.item;
   });
   await listen('clip', (e) => !app.dialog && (app.dialog = { kind: 'add', text: e.payload }));
+  // The event only says that there is something to fetch, so none is lost while a window is still opening.
+  await listen('new', () => app.ready && pull());
   const b = await invoke('boot');
   Object.assign(app, { items: b.items, settings: b.settings, version: b.version, ready: true });
+  await pull();
 }
 
 export async function saveSettings(s) {

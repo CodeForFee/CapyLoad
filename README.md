@@ -29,7 +29,7 @@ CapyLoad splits a file into parts, fetches them over many connections at once, a
 **Speed**
 - Up to 128 connections per file. A connection that finishes early takes over half of the largest unfinished part.
 - The number of connections grows while that still helps, and drops when a server asks for less.
-- No speed limit by default. Several mirrors and network cards can be used at once.
+- No speed limit by default. Several mirrors can be used at once, and how many downloads run together adjusts by itself.
 
 **Reliability**
 - Resumes after a crash or power cut: only data safely written to disk counts as done.
@@ -43,6 +43,7 @@ CapyLoad splits a file into parts, fetches them over many connections at once, a
 
 **Everyday use**
 - Takes over browser downloads in Chrome and Edge, one site at a time if you prefer.
+- A small window when the browser hands over a download, and a list split into video, music, images and files.
 - Queue, schedule, categories, clipboard watching, previews of ZIP contents, sleep or shut down when done.
 - Light and dark, Vietnamese and English.
 

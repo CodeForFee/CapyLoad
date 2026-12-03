@@ -128,11 +128,12 @@ async fn handle(app: &tauri::AppHandle, raw: &[u8]) -> Reply {
             Ok(())
         }
         "batch" => {
-            let n = m.urls.into_iter().take(10_000).filter_map(|url| mgr.add(Add { url, ..Add::default() }).ok()).count();
-            crate::show(app);
-            if n == 0 { Err("no usable links".into()) } else { Ok(()) }
+            let ids: Vec<i64> = m.urls.into_iter().take(10_000).filter_map(|url| mgr.add(Add { url, ..Add::default() }).ok()).collect();
+            let r = if ids.is_empty() { Err("no usable links".into()) } else { Ok(()) };
+            crate::announce(app, ids);
+            r
         }
-        "add" | "pair" => add(&mgr, m).await,
+        "add" | "pair" => add(&mgr, m).await.map(|id| crate::announce(app, vec![id])),
         "formats" => match formats(&mgr, &m.url).await {
             Ok(c) => return Reply { choices: Some(c), ..Ok(()).into() },
             Err(e) => Err(e),
@@ -160,17 +161,17 @@ async fn formats(mgr: &Arc<Manager>, page: &str) -> Result<site::Choices, String
 
 /// The browser gives up its own download only after this succeeds, so prove the link works first:
 /// one-time links and pages behind extra checks stay with the browser.
-async fn add(mgr: &Arc<Manager>, m: Msg) -> Result<(), String> {
+async fn add(mgr: &Arc<Manager>, m: Msg) -> Result<i64, String> {
     if let Some(page) = m.page.clone().filter(|p| link::parse(p).is_ok_and(|l| l.kind == Kind::Site)) {
         // Private posts fail here, and what the browser itself was playing is used instead.
         if formats(mgr, &page).await.is_ok() {
             let add = Add { url: page, kind: Some(Kind::Site), ..Add::default() };
-            return mgr.add(add).map(drop).map_err(|e| e.to_string());
+            return mgr.add(add).map_err(|e| e.to_string());
         }
     }
     if m.kind.is_some_and(|k| k != Kind::Http) {
         let add = Add { url: m.url, kind: m.kind, headers: clean(m.headers), name: m.name, format: m.format, ..Add::default() };
-        return mgr.add(add).map(drop).map_err(|e| e.to_string());
+        return mgr.add(add).map_err(|e| e.to_string());
     }
     let mut req = http::Request::new(&m.url, "");
     req.headers = clean(m.headers);
@@ -194,8 +195,7 @@ async fn add(mgr: &Arc<Manager>, m: Msg) -> Result<(), String> {
         }
     }
     let name = m.name.map(|n| filename::sanitize(&n));
-    mgr.add(Add { url: m.url, audio: m.audio, headers: req.headers, name, ..Add::default() }).map_err(|e| e.to_string())?;
-    Ok(())
+    mgr.add(Add { url: m.url, audio: m.audio, headers: req.headers, name, ..Add::default() }).map_err(|e| e.to_string())
 }
 
 pub async fn serve(app: tauri::AppHandle) {

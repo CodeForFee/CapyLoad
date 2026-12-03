@@ -9,7 +9,9 @@ use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
 use windows_sys::Win32::System::Power::SetSuspendState;
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW};
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::Shell::{
+    QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState, ShellExecuteW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG, RegisterClassW, WM_CLIPBOARDUPDATE,
     WNDCLASSW,
@@ -62,6 +64,25 @@ pub fn fix_autotuning() -> io::Result<()> {
     let args = wide("interface tcp set global autotuninglevel=normal");
     let r = unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), args.as_ptr(), null(), 0) };
     if r as usize > 32 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+/// How much a new window would disturb right now.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Screen {
+    Free,
+    /// Something covers the whole screen, a video for example.
+    Full,
+    /// A game or a presentation: show nothing at all.
+    Private,
+}
+
+pub fn screen() -> Screen {
+    let mut s = 0;
+    match unsafe { SHQueryUserNotificationState(&mut s) } {
+        0 if s == QUNS_BUSY => Screen::Full,
+        0 if s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE => Screen::Private,
+        _ => Screen::Free,
+    }
 }
 
 pub fn power(action: &str) {
