@@ -101,6 +101,26 @@ window.chrome = {
   storage: { onChanged: { addListener() {} } },
 };
 </script>
+<script>
+// The bar follows the system; on this site it follows the site's own choice. Its shadow root is closed, so it is caught here.
+const roots = [], attach = Element.prototype.attachShadow;
+Element.prototype.attachShadow = function (o) {
+  const r = attach.call(this, o);
+  roots.push(r);
+  requestAnimationFrame(wear);
+  return r;
+};
+const rules = new Map();
+function wear() {
+  let t = null;
+  try { t = localStorage.getItem('theme'); } catch {}
+  for (const r of roots) for (const sheet of r.styleSheets) for (const rule of sheet.cssRules) {
+    if (rule instanceof CSSMediaRule && rule.conditionText.includes('prefers-color-scheme: dark')) rules.set(rule, rule.media.mediaText);
+    if (rules.has(rule)) rule.media.mediaText = t === 'dark' ? 'all' : t === 'light' ? 'not all' : rules.get(rule);
+  }
+}
+addEventListener('storage', (e) => { if (e.key === 'theme' || e.key === null) wear(); });
+</script>
 <script src="app/tag.js"></script>
 </body>
 </html>
