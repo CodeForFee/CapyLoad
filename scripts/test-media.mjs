@@ -6,7 +6,7 @@ import vm from 'node:vm';
 
 const ctx = vm.createContext({ URL, atob });
 vm.runInContext(readFileSync(join(import.meta.dirname, '..', 'extension', 'media.js'), 'utf8'), ctx);
-const { identify, merge, plan, match, variants, choices } = ctx;
+const { identify, merge, plan, match, variants, choices, fromYouTube } = ctx;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 const fb = (tag, id, extra = '') =>
@@ -50,9 +50,28 @@ assert.equal(plan(see([post('dash_vp9_360p', 6, 'x&y')])[0]), null);
 l = see([fb('dash_vp9_360p', 5), fb('dash_vp9_1080p', 5), fb('dash_x_audio', 5)]);
 assert.equal(match(l, { src: 'blob:x', seconds: 44.2 }).id, '5');
 assert.equal(match(l, { src: 'blob:x', seconds: 20 }), null);
+const two = [{ meta: true, id: 'a', seconds: 17, page: 'https://www.facebook.com/watch/?v=1501763377546051' }, { meta: true, id: 'b', seconds: 18, page: 'https://www.facebook.com/watch/?v=777777' }];
+assert.equal(match(two, { src: '', seconds: 17.1 }).id, 'a');
+assert.equal(match(two, { src: '', seconds: 17.1, page: 'https://www.facebook.com/reel/777777' }).id, 'b');
+assert.equal(match([...two, { ...two[0], id: 'c', page: null }], { src: '', seconds: 17.1 }), null);
+assert.equal(choices(see([fb('dash_baseline_3_v1', 5), fb('dash_x_audio', 5)])[0], 720)[0].height, 720);
 assert.equal(match(see([fb('xpv_progressive.a', 1), fb('xpv_progressive.a', 2)]), { src: 'blob:x', seconds: 44 }), null);
 assert.deepEqual(plain(choices(l[0]).map((c) => [c.height, !!c.send.audio])), [[1080, true], [360, true]]);
 assert.deepEqual(plain(variants('#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360\na\n#EXT-X-STREAM-INF:RESOLUTION=1080x1920\nb')), [{ height: 1080, format: '1920' }, { height: 360, format: '360' }]);
+
+// What YouTube's player reports becomes the same rows the app would offer.
+const yt = (mime, w, h, more = {}) => ({ mime, w, h, main: true, ...more });
+const rows = plain(fromYouTube({
+  list: [
+    yt('video/webm; codecs="vp9"', 3840, 2160, { fps: 60, size: 100 }), yt('video/webm; codecs="vp9"', 1920, 1080, { fps: 30, size: 9 }), yt('video/mp4; codecs="avc1"', 1920, 1080, { fps: 30, size: 20 }),
+    yt('audio/webm; codecs="opus"', null, null, { kbps: 140, size: 5 }), yt('audio/mp4; codecs="mp4a"', null, null, { kbps: 129.6, size: 4 }), yt('audio/mp4', null, null, { kbps: 999, main: false }),
+  ],
+  subs: [{ lang: 'vi', name: 'Tiếng Việt', auto: true }, { lang: 'all,.*', name: 'x' }],
+}, 'https://www.youtube.com/watch?v=x'));
+assert.deepEqual(rows.map((r) => [r.group ?? 'video', r.height ?? 0, r.ext, r.size ?? 0, r.send.format]), [
+  ['video', 2160, 'mkv', 104, '2160'], ['video', 1080, 'mp4', 24, '1080'], ['audio', 0, 'm4a', 4, 'audio'], ['audio', 0, 'mp3', 0, 'mp3'], ['subs', 0, 'srt', 0, 'sub:vi'],
+]);
+assert.equal(fromYouTube({ list: [], subs: [] }, 'x').length, 0);
 
 // Everything else.
 assert.equal(identify('https://r1.googlevideo.com/videoplayback?itag=1', 'video/mp4', '9000000', null), null);

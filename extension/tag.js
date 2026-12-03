@@ -4,10 +4,12 @@
   const MIN_W = 220, MIN_H = 130, GAP = 10;
   const POST = /\/(reel|reels|videos|video|status|shorts|p|clip|clips|embed)\/[\w.-]+|\/watch\/?\?(.*&)?v=/;
   const gone = new WeakMap(); // video -> the address it was hidden with
-  let conf, host, root, tag, menu, pip, target, asked = 0, open = false, queued = false, mouse = [-1, -1];
+  let conf, host, root, tag, menu, pip, target, warmed = null, asked = 0, open = false, queued = false, mouse = [-1, -1];
 
   /** The link of the post a video belongs to; on a feed the address bar does not say. */
   function post(v) {
+    // Here the address bar is right, and the links around the player lead to other videos.
+    if (/(^|\.)youtube\.com$/.test(location.hostname) && POST.test(location.href) && !v.closest('#inline-preview-player, ytd-video-preview')) return location.href;
     for (let el = v, n = 0; el && n < 30; el = el.parentElement, n++) {
       // Shared with other videos: a link in here may be another one's.
       if (el.querySelectorAll('video').length > 1) break;
@@ -165,6 +167,12 @@
     for (const t of ['click', 'dblclick', 'contextmenu', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'keydown', 'keyup', 'wheel']) host.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
     shadow.addEventListener('keydown', (e) => e.key === 'Escape' && close());
     tag.onclick = (e) => e.isTrusted && (open ? close() : show());
+    // A short stay means it: have the app start reading before the press.
+    let stay;
+    tag.onpointerenter = () => {
+      stay = setTimeout(() => target && warm(target), 120);
+    };
+    tag.onpointerleave = () => clearTimeout(stay);
     away.onclick = () => {
       if (target) gone.set(target, target.currentSrc);
       hide();
@@ -219,19 +227,39 @@
     tag.setAttribute('aria-expanded', 'true');
     frame(w.looking, ...[0, 1, 2, 3].map(() => el('div', 'wait')));
     place();
-    const ask = { cmd: 'choices', src: v.currentSrc || '', seconds: Number.isFinite(v.duration) ? v.duration : 0, page: post(v), href: location.href };
-    const r = await chrome.runtime.sendMessage(ask).catch(() => null);
+    const ask = question(v), send = (more) => chrome.runtime.sendMessage({ ...ask, ...more }).catch(() => null);
+    const first = await send({ quick: true });
     if (mine !== asked) return; // closed or asked again meanwhile
-    if (!r?.ok) return frame('', el('p', 'note', w[r?.error] ?? w.noVideo));
-    const parts = [];
+    if (first?.ok) list(first, !first.final);
+    if (first?.final) return warm(v); // the app gets ready for the download
+    const r = await send({});
+    if (mine !== asked) return;
+    if (!r?.ok) return first?.ok ? list(first) : frame('', el('p', 'note', w[r?.error] ?? w.noVideo));
+    // Rows must not move under the pointer.
+    const body = menu.querySelector('.body');
+    if (first?.ok && body.matches(':hover')) body.addEventListener('pointerleave', () => mine === asked && list(r), { once: true });
+    else list(r);
+  }
+
+  const question = (v) => ({ cmd: 'choices', src: v.currentSrc || '', seconds: Number.isFinite(v.duration) ? v.duration : 0, page: post(v), href: location.href, height: Math.min(v.videoWidth, v.videoHeight) });
+  function warm(v) {
+    const q = question(v), id = q.page ?? q.src;
+    if (warmed === id) return;
+    warmed = id;
+    chrome.runtime.sendMessage({ ...q, warm: true }).catch(() => {});
+  }
+
+  function list(r, waiting) {
+    const w = conf.words, parts = [];
     let n = 0;
     for (const [group, name, d] of [['video', w.secVideo, 'M2 4.5h8.5v7H2zM10.5 7l3.5-2v6l-3.5-2'], ['audio', w.secAudio, 'M6 12V3.5l7-1.2v8.2M6 12a2 1.6 0 1 1-4 0 2 1.6 0 0 1 4 0ZM13 10.5a2 1.6 0 1 1-4 0 2 1.6 0 0 1 4 0Z'], ['subs', w.secSubs, 'M2 4h12M2 8h8M2 12h10']]) {
-      const list = r.options.filter((o) => (o.group ?? 'video') === group);
-      if (!list.length) continue;
+      const rows = r.options.filter((o) => (o.group ?? 'video') === group);
+      if (!rows.length) continue;
       const h = el('h3');
       h.append(drawing(d, ''), el('span', '', name));
-      parts.push(h, ...list.map((o) => row(o, group, n++)));
+      parts.push(h, ...rows.map((o) => row(o, group, n++)));
     }
+    if (waiting) parts.push(el('div', 'wait'));
     if (r.old) parts.push(el('p', 'note', w.oldApp));
     frame(r.title, ...parts);
     place();

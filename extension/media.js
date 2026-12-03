@@ -74,11 +74,17 @@ function plan(x) {
 }
 
 /** Which of the tab's entries is this video element playing? Null when that cannot be told. */
-function match(list, { src, seconds }) {
+function match(list, { src, seconds, page }) {
   const direct = list.find((x) => !x.meta && !x.stream && (x.url === src || x.key === src.split('?')[0]));
   if (direct) return direct;
-  const same = list.filter((x) => x.meta && x.seconds && Math.abs(x.seconds - seconds) <= 1);
-  if (same.length) return same.length === 1 ? same[0] : null;
+  const post = page?.match(/\/(?:reel|reels|videos)\/(?:[^/?]+\/)?(\d{6,})|[?&]v=(\d{6,})/);
+  const named = post && list.find((x) => x.page?.endsWith(`?v=${post[1] ?? post[2]}`));
+  if (named) return named;
+  // The site rounds down.
+  for (const near of [(x) => x.seconds === Math.floor(seconds), (x) => Math.abs(x.seconds - seconds) <= 1]) {
+    const same = list.filter((x) => x.meta && x.seconds && near(x));
+    if (same.length) return same.length === 1 ? same[0] : null;
+  }
   return list.find((x) => x.stream && (x.url === src || src.startsWith('blob:'))) ?? null;
 }
 
@@ -89,12 +95,41 @@ function variants(text) {
   return [...by].sort((a, b) => b[0] - a[0]).map(([height, h]) => ({ height, format: h }));
 }
 
-/** What can be downloaded from a captured entry without asking its page. */
-function choices(x) {
+/** What can be downloaded from a captured entry without asking its page. `playing`: the size on screen, for tracks that do not name theirs. */
+function choices(x, playing = 0) {
   if (!x.meta) return [{ height: 0, size: x.total, send: { url: x.url, kind: x.kind } }];
   const name = `${x.site} ${x.id.slice(-6)}.mp4`;
   const out = [];
-  if (x.audio) for (const [h, url] of Object.entries(x.video?.all ?? {})) out.push({ height: +h, send: { url, audio: x.audio.url, kind: 'http', name } });
-  if (x.full) out.push({ height: x.full.height, send: { url: x.full.url, kind: 'http', name } });
+  if (x.audio) for (const [h, url] of Object.entries(x.video?.all ?? {})) out.push({ height: +h || playing, send: { url, audio: x.audio.url, kind: 'http', name } });
+  if (x.full) out.push({ height: x.full.height || playing, send: { url: x.full.url, kind: 'http', name } });
   return out.sort((a, b) => b.height - a.height);
+}
+
+/** Rows from what YouTube's player reports. Everything in it comes from the page: numbers and plain text only. */
+function fromYouTube({ list, subs }, url) {
+  const site = (format) => ({ url, kind: 'site', format });
+  const n = (x) => (x > 0 ? Math.round(x) : 0);
+  const kind = (f) => (/^audio/.test(f.mime) ? 'audio' : 'video');
+  const isMp4 = (f) => f.mime.startsWith(`${kind(f)}/mp4`), isH264 = (f) => /avc1/.test(f.mime);
+  // The app takes AAC sound when there is any.
+  const sound = list.filter((f) => kind(f) === 'audio' && f.main).sort((a, b) => isMp4(b) - isMp4(a) || n(b.kbps) - n(a.kbps))[0];
+  const by = new Map();
+  for (const f of list) {
+    const label = Math.min(n(f.w), n(f.h));
+    if (kind(f) !== 'video' || !label) continue;
+    const old = by.get(label);
+    // Same order as the app: frame rate, then what every player understands.
+    if (!old || n(f.fps) > n(old.fps) || (n(f.fps) === n(old.fps) && isH264(f) && !isH264(old))) by.set(label, f);
+  }
+  const out = [...by].sort((a, b) => b[0] - a[0]).map(([height, f]) => ({
+    height, fps: n(f.fps), ext: !sound ? (isMp4(f) ? 'mp4' : 'webm') : isMp4(f) && isMp4(sound) ? 'mp4' : !isMp4(f) && !isMp4(sound) ? 'webm' : 'mkv',
+    size: n(f.size) && n(f.size) + n(sound?.size), send: site(String(n(f.h))),
+  }));
+  if (!out.length) return out;
+  if (sound) {
+    out.push({ group: 'audio', ext: isMp4(sound) ? 'm4a' : 'webm', kbps: n(sound.kbps), size: n(sound.size), send: site('audio') });
+    out.push({ group: 'audio', ext: 'mp3', size: 0, send: site('mp3') });
+  }
+  for (const s of subs.filter((s) => /^[A-Za-z0-9-]{1,24}$/.test(s.lang)).slice(0, 30)) out.push({ group: 'subs', name: s.name, auto: s.auto, ext: 'srt', send: site(`sub:${s.lang}`) });
+  return out;
 }

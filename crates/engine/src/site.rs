@@ -7,11 +7,12 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
+use tokio::sync::OnceCell;
 use tokio::time::sleep;
 
 #[derive(Deserialize)]
@@ -86,7 +87,12 @@ fn failure(stderr: &[u8]) -> Error {
 
 async fn run_json(mut c: Command, url: &str, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
     // "--": a link can never be read as an option.
-    let run = c.arg("--").arg(url).stdout(Stdio::piped()).stderr(Stdio::piped()).output();
+    c.arg("--").arg(url);
+    output(c, cancel).await
+}
+
+async fn output(mut c: Command, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
+    let run = c.stdout(Stdio::piped()).stderr(Stdio::piped()).output();
     let out = tokio::select! {
         _ = cancel.cancelled() => return Err(Error::Paused),
         r = tokio::time::timeout(Duration::from_secs(120), run) => r.map_err(|_| Error::Stalled)??,
@@ -165,9 +171,54 @@ pub struct Sub {
 }
 
 pub async fn choices(tools: &Tools, req: &Request) -> Result<Choices, Error> {
-    let out = extract(tools, req, &["-J", "--no-playlist"], &CancellationToken::new()).await?;
-    let v: serde_json::Value = serde_json::from_slice(&out).map_err(|e| Error::Other(e.to_string()))?;
+    let cell = recent(req);
+    // Asked twice (pointing at the button, then pressing it): the second waits for the first.
+    let out = cell.get_or_try_init(async || extract(tools, req, &["-J", "--no-playlist"], &CancellationToken::new()).await).await?;
+    let v: serde_json::Value = serde_json::from_slice(out).map_err(|e| Error::Other(e.to_string()))?;
     offered(&v).ok_or_else(|| Error::Other("no video on this page".into()))
+}
+
+type Page = (String, Instant, Arc<OnceCell<Vec<u8>>>);
+/// Pages read a moment ago. Addresses inside live for hours, so a few minutes is safe.
+static RECENT: Mutex<Vec<Page>> = Mutex::new(Vec::new());
+
+fn key(req: &Request) -> String {
+    format!("{} {}", req.proxy.as_deref().unwrap_or(""), req.urls[0])
+}
+
+fn recent(req: &Request) -> Arc<OnceCell<Vec<u8>>> {
+    let (mut all, key) = (RECENT.lock().unwrap(), key(req));
+    all.retain(|p| p.1.elapsed() < Duration::from_secs(600));
+    if let Some(p) = all.iter().find(|p| p.0 == key) {
+        return p.2.clone();
+    }
+    // Up to a megabyte each.
+    if all.len() >= 8 {
+        all.remove(0);
+    }
+    all.push((key, Instant::now(), Arc::default()));
+    all[all.len() - 1].2.clone()
+}
+
+/// The page as already read, or being read now; used once, so a retry always reads it afresh.
+async fn known(tools: &Tools, req: &Request, format: &str, cancel: &CancellationToken) -> Option<Vec<u8>> {
+    let cell = {
+        let mut all = RECENT.lock().unwrap();
+        let at = all.iter().position(|p| p.0 == key(req) && p.1.elapsed() < Duration::from_secs(600))?;
+        all.remove(at).2
+    };
+    let json = tokio::select! {
+        _ = cancel.cancelled() => return None,
+        j = cell.get_or_try_init(async || extract(tools, req, &["-J", "--no-playlist"], cancel).await) => j.ok()?,
+    };
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let file = std::env::temp_dir().join(format!("capyload-{}-{}.json", std::process::id(), N.fetch_add(1, Relaxed)));
+    tokio::fs::write(&file, json).await.ok()?;
+    let mut c = ytdlp(tools, req).ok()?;
+    c.args(["-J", "--no-playlist", "-f", &selector(format), "--load-info-json"]).arg(&file);
+    let out = output(c, cancel).await.ok();
+    let _ = tokio::fs::remove_file(&file).await;
+    out
 }
 
 fn offered(v: &serde_json::Value) -> Option<Choices> {
@@ -258,7 +309,10 @@ pub async fn download(
     if lang.is_some_and(|l| !is_lang(l)) {
         return Err(Error::Other("unknown subtitle language".into()));
     }
-    let out = extract(tools, req, &["-J", "--no-playlist", "-f", &selector(format)], cancel).await?;
+    let out = match known(tools, req, format, cancel).await {
+        Some(out) => out,
+        None => extract(tools, req, &["-J", "--no-playlist", "-f", &selector(format)], cancel).await?,
+    };
     let info: Info = serde_json::from_slice(&out).map_err(|e| Error::Other(format!("yt-dlp: {e}")))?;
 
     let mut dir = req.dir.clone();

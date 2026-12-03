@@ -127,8 +127,30 @@ async function tagConfig(tab) {
   return { on: !tab.incognito && o.on && o.tag && !o.skipHosts.includes(hostOf(tab.url)), words };
 }
 
+/** YouTube's own player already knows every size: no need to wait for the app. Runs inside the page. */
+function youtube(id) {
+  for (const p of document.querySelectorAll('#movie_player, #shorts-player, #inline-preview-player')) {
+    const r = p.getPlayerResponse?.();
+    if (r?.videoDetails?.videoId !== id) continue;
+    const list = (r.streamingData?.adaptiveFormats ?? []).map((f) => ({ mime: String(f.mimeType), w: f.width, h: f.height, fps: f.fps, size: Number(f.contentLength), kbps: f.averageBitrate / 1000, main: f.audioTrack?.audioIsDefault !== false }));
+    const subs = (r.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? []).map((c) => ({ lang: String(c.languageCode), name: String(c.name?.simpleText ?? c.name?.runs?.[0]?.text ?? c.languageCode), auto: c.kind === 'asr' }));
+    return { title: String(r.videoDetails.title), list, subs };
+  }
+  return null;
+}
+async function ofPlayer(sender, page) {
+  const u = new URL(page);
+  if (!/(^|\.)youtube\.com$/.test(u.hostname)) return null;
+  const id = u.searchParams.get('v') ?? u.pathname.match(/\/(?:shorts|embed|live)\/([\w-]+)/)?.[1];
+  const run = { target: { tabId: sender.tab.id, frameIds: [sender.frameId ?? 0] }, world: 'MAIN', func: youtube, args: [id] };
+  const r = id && (await chrome.scripting.executeScript(run).then((x) => x[0].result, () => null));
+  const options = r ? fromYouTube(r, page) : [];
+  return options.length ? { ok: true, title: r.title, options } : null;
+}
+
 /** Qualities for one video: from its page when the app can read it, otherwise from what the player fetched. */
-async function offer(tab, m) {
+async function offer(sender, m) {
+  const tab = sender.tab;
   const key = `tab${tab.id}`;
   const x = match((await chrome.storage.session.get(key))[key] ?? [], m);
   let title = tab.title ?? '', old = false;
@@ -146,7 +168,7 @@ async function offer(tab, m) {
     ];
   };
   const ofEntry = async () => {
-    if (x?.kind !== 'hls') return x ? choices(x) : [];
+    if (x?.kind !== 'hls') return x ? choices(x, m.height) : [];
     const text = await fetch(x.url).then((r) => (r.ok ? r.text() : ''), () => '');
     const send = { url: x.url, kind: 'hls', name: (tab.title || '').slice(0, 120) || null };
     const list = variants(text).map((v) => ({ height: v.height, send: { ...send, format: v.format } }));
@@ -154,6 +176,15 @@ async function offer(tab, m) {
   };
   try {
     const page = x?.page ?? m.page;
+    // Pointing at the button: the app reads the page now, so the press and the download find it ready.
+    if (m.warm) return isHttp(page) ? { ok: (await send({ cmd: 'formats', url: page })).ok } : { ok: false };
+    // First look: only what is known without waiting.
+    if (m.quick) {
+      const now = isHttp(page) && (await ofPlayer(sender, page));
+      if (now) return { ...now, final: true };
+      const seen = x?.meta ? choices(x, m.height) : [];
+      return seen.length ? { ok: true, title, options: seen } : { ok: false };
+    }
     let options = isHttp(page) ? await ofPage(page) : [];
     if (!options.length) options = await ofEntry();
     if (!options.length && m.href !== page && isHttp(m.href)) options = await ofPage(m.href);
@@ -172,7 +203,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         ? media({ media: true, url: m.url, audio: m.audio, page: m.page, kind: m.kind, name: m.name, format: m.format ?? '', headers: seen.get(m.url)?.headers ?? m.headers ?? origin(sender), html: true })
         : Promise.reject(new Error('not a web link'))
       : m.cmd === 'choices' && sender.tab
-        ? offer(sender.tab, m)
+        ? offer(sender, m)
       : m.cmd === 'tag' && sender.tab
         ? tagConfig(sender.tab)
       : m.cmd === 'ping' || m.cmd === 'show'

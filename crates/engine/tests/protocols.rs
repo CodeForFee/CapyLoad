@@ -575,15 +575,21 @@ async fn pieces_of_a_video_are_recognised() {
 async fn qualities() {
     let e = Env::new("qualities");
     for url in std::env::var("CAPY_PAGES").expect("CAPY_PAGES").split(' ') {
+        let t = std::time::Instant::now();
         let c = capy_engine::site::choices(&e.m.tools, &capy_engine::http::Request::new(url, "")).await.unwrap();
+        let read = t.elapsed();
+        capy_engine::site::choices(&e.m.tools, &capy_engine::http::Request::new(url, "")).await.unwrap();
+        println!("read {read:?}, again {:?}", t.elapsed() - read);
+        assert!(t.elapsed() - read < read / 4, "asked twice, read twice");
         println!("{url}: {:#?}", c);
         let mut formats = vec![c.formats.last().map(|f| f.format.clone()).unwrap_or_default()];
         formats.extend(c.audio.iter().map(|a| a.format.to_string()));
         formats.extend(c.subs.iter().take(1).map(|s| s.format.clone()));
         for format in formats {
             let id = e.m.add(Add { url: url.into(), kind: Some(capy_engine::link::Kind::Site), format: format.clone(), ..Add::default() }).unwrap();
+            let t = std::time::Instant::now();
             let i = e.finish(id).await;
-            println!("  [{format}] {:?} {:?} {} bytes {:?}", i.status, i.name, i.done, i.error);
+            println!("  {:?} [{format}] {:?} {:?} {} bytes {:?}", t.elapsed(), i.status, i.name, i.done, i.error);
             assert_eq!(i.status, Status::Done);
             if !c.audio.is_empty() && !format.starts_with("sub:") {
                 let f = e.m.tools.ffmpeg().unwrap();
