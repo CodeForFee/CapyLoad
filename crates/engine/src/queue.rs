@@ -38,7 +38,7 @@ pub struct Item {
     pub id: i64,
     pub url: String,
     pub kind: Kind,
-    /// "", "audio", "mp3", "sub:<language>" or a maximum height.
+    /// "", "audio", "mp3", "sub:<language>", "id:<format>" or a maximum height.
     pub format: String,
     pub subs: bool,
     /// Torrent: chosen file indices.

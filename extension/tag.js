@@ -81,10 +81,10 @@
     .more > * { overflow: hidden; min-width: 0; white-space: nowrap; }
     .more button { width: 38px; }
     .more span.t { padding-right: 13px; font-weight: 600; }
-    .near .more, .open .more, .bar:focus-within .more { grid-template-columns: 1fr; }
+    .open .more { grid-template-columns: 1fr; }
     .bar .get { min-width: 38px; padding-left: 11px; }
     .bar .get > svg { color: #eba44a; margin-right: 4px; transition: margin .26s cubic-bezier(.3, .9, .3, 1); }
-    .near .get > svg, .open .get > svg, .bar:focus-within .get > svg { margin-right: 0; }
+    .open .get > svg { margin-right: 0; }
     .open .bar .get { background: #eba44a; color: #171614; }
     .open .bar .get > svg { color: inherit; }
 
@@ -107,11 +107,13 @@
     .row i { font-style: normal; font-size: 10.5px; font-weight: 600; color: var(--accent); margin-left: 6px; }
     .row span { color: var(--dim); font-size: 12px; }
     .row span:last-child { text-align: right; }
-    .row:hover, .row.busy, .row.ok { background: var(--accent); color: var(--on); }
-    .row:is(:hover, .busy, .ok) :is(span, i) { color: inherit; }
-    .row.bad { animation: shake .3s; }
-    .row .st { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
-    .spin { width: 13px; height: 13px; border-radius: 7px; border: 2px solid currentColor; border-top-color: transparent; animation: spin .7s linear infinite; }
+    .row:hover { background: var(--accent); color: var(--on); }
+    .row:hover :is(span, i) { color: inherit; }
+    .busy .bar, .ok .bar, .bad .bar { opacity: 1; }
+    .ok .get { background: #eba44a; color: #171614; }
+    .ok .get > svg { color: inherit; }
+    .bad .bar { animation: shake .3s; }
+    .spin { width: 16px; height: 16px; border-radius: 8px; color: #eba44a; border: 2px solid currentColor; border-top-color: transparent; animation: spin .7s linear infinite; }
     .tick path { stroke-dasharray: 1; stroke-width: 2; animation: draw .3s ease-out both; }
     .wait { height: 36px; border-radius: 10px; margin-top: 4px; background: linear-gradient(90deg, var(--hover) 25%, var(--line) 50%, var(--hover) 75%) 0 / 300% 100%; animation: wave 1.2s linear infinite; }
     .note { margin: 0; padding: 18px 12px 20px; text-align: center; color: var(--dim); text-wrap: balance; }
@@ -151,7 +153,7 @@
     away.append(drawing(X, ''));
     tag = named(el('button', 'get'), w.pick);
     tag.setAttribute('aria-expanded', 'false');
-    tag.append(drawing('M8 2.8v8.4M4.2 7.6 8 11.4l3.8-3.8M3 13.6h10', ''), fold(el('span', 't', w.tagGet)));
+    tag.append(drawing(DOWN, ''), fold(el('span', 't', w.tagGet)));
     pip = named(el('button'), w.tagPip);
     pip.append(drawing('M14 7V3.5H2v9h4.5M8.5 8.5H14v4.2H8.5z', ''));
     bar.append(fold(away), tag, fold(pip));
@@ -179,6 +181,7 @@
     open = false;
     asked++;
     menu.hidden = true;
+    tag.blur();
     root.classList.remove('open');
     tag.setAttribute('aria-expanded', 'false');
   }
@@ -210,6 +213,7 @@
   async function show() {
     const v = target, w = conf.words, mine = ++asked;
     open = true;
+    state('', w.pick);
     menu.hidden = false;
     root.classList.add('open');
     tag.setAttribute('aria-expanded', 'true');
@@ -228,30 +232,36 @@
       h.append(drawing(d, ''), el('span', '', name));
       parts.push(h, ...list.map((o) => row(o, group, n++)));
     }
+    if (r.old) parts.push(el('p', 'note', w.oldApp));
     frame(r.title, ...parts);
     place();
+  }
+
+  const DOWN = 'M8 2.8v8.4M4.2 7.6 8 11.4l3.8-3.8M3 13.6h10';
+  function state(kind, text) {
+    root.classList.remove('busy', 'ok', 'bad');
+    if (kind) root.classList.add(kind);
+    const d = { ok: 'm3.6 8.4 2.9 2.9 5.8-6.2', bad: 'M8 3v6M8 12.4v.1' }[kind] ?? DOWN;
+    tag.firstChild.replaceWith(kind === 'busy' ? el('i', 'spin') : drawing(d, kind === 'ok' ? 'tick' : ''));
+    named(tag, text);
   }
 
   function row(o, group, n) {
     const w = conf.words, b = el('button', 'row'), name = el('b');
     b.style.setProperty('--n', Math.min(n, 12));
-    name.textContent = group === 'subs' ? o.name : group === 'audio' ? (o.ext === 'mp3' ? 'MP3' : w.original) : called(o.height, w);
+    name.textContent = group === 'subs' ? o.name : group === 'audio' ? (o.ext === 'mp3' ? 'MP3' : w.original) : o.name || called(o.height, w);
     const extra = o.fps > 40 ? `${o.fps}fps` : o.auto ? w.autoSub : '';
     if (extra) name.append(el('i', '', extra));
     const detail = [o.size ? size(o.size) : '', group === 'video' ? (o.height ? `${o.height}p` : '') : o.kbps ? `${o.kbps}kbps` : ''].filter(Boolean).join(' · ');
-    const last = el('span', 'st', detail);
-    b.append(name, el('span', '', o.ext ? `.${o.ext}` : ''), last);
+    b.append(name, el('span', '', o.ext ? `.${o.ext}` : ''), el('span', '', detail));
     b.onclick = async (e) => {
-      if (!e.isTrusted || b.disabled) return;
-      b.disabled = true;
-      b.className = 'row busy';
-      last.replaceChildren(el('i', 'spin'));
+      if (!e.isTrusted) return;
+      // Out of the way at once; the small icon tells the rest.
+      close();
+      state('busy', w.tagGet);
       const r = await chrome.runtime.sendMessage({ cmd: 'media', ...o.send }).catch(() => null);
-      b.className = r?.ok ? 'row ok' : 'row bad';
-      last.replaceChildren(r?.ok ? w.sent : w.notSent);
-      if (r?.ok) last.append(drawing('m3.6 8.4 2.9 2.9 5.8-6.2', 'tick'));
-      // Several files may be wanted: the panel stays.
-      b.disabled = !!r?.ok;
+      state(r?.ok ? 'ok' : 'bad', r?.ok ? w.sent : w.notSent);
+      setTimeout(() => state('', w.pick), r?.ok ? 1600 : 4000);
     };
     return b;
   }

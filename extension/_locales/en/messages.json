@@ -1,4 +1,5 @@
 {
+  "oldApp": { "message": "Update the CapyLoad app to 0.2.2 to choose a quality." },
   "tagGet": { "message": "Download" },
   "tagHide": { "message": "Hide on this video" },
   "tagPip": { "message": "Floating window" },

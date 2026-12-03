@@ -75,6 +75,16 @@
     } else app.selected = [i.id];
   }
 
+  // A plain click shows the details at once; picking several does not.
+  function click(i, e) {
+    select(i, e);
+    if (!e.shiftKey && !e.ctrlKey) inspector = true;
+  }
+  function clear() {
+    app.selected = [];
+    inspector = false;
+  }
+
   const openAdd = (text = '') => (app.dialog = { kind: 'add', text });
   const pause = (list) => run('pause', { ids: list.map((i) => i.id) });
   const resume = (list) => run('resume', { ids: list.filter((i) => !i.changed).map((i) => i.id), restart: false });
@@ -119,7 +129,7 @@
     else if (e.ctrlKey && (k === 'i' || k === 'I')) inspector = !inspector;
     else if (e.ctrlKey && k === ',') app.dialog = { kind: 'settings' };
     else if (k === 'Delete') askRemove();
-    else if (k === 'Escape') app.selected = [];
+    else if (k === 'Escape') clear();
     else if (k === ' ' && picked.length && e.target.tagName !== 'BUTTON') (canPause ? pause : resume)(picked);
     else if (k === 'Enter' && picked.length === 1 && e.target.tagName !== 'BUTTON') activate(picked[0]);
     else if ((k === 'ArrowDown' || k === 'ArrowUp') && shown.length) {
@@ -170,11 +180,11 @@
 <main>
   <div class="stage">
   <!-- svelte-ignore a11y_click_events_have_key_events: Escape clears the selection -->
-  <div class="list" role="listbox" aria-multiselectable="true" aria-label={t('f_all')} tabindex="-1" onclick={(e) => e.target === e.currentTarget && (app.selected = [])}>
+  <div class="list" role="listbox" aria-multiselectable="true" aria-label={t('f_all')} tabindex="-1" onclick={(e) => e.target === e.currentTarget && clear()}>
     <div class="col">
       {#each shown as i (i.id)}
         <div animate:flip={{ duration: ms(300) }} in:unfold out:unfold={{ duration: 200 }}>
-          <Row item={i} live={app.live[i.id]} selected={app.selected.includes(i.id)} onselect={(e) => select(i, e)} onactivate={() => activate(i)} ontoggle={() => toggle(i)} onreveal={() => reveal(i)} oncontext={(e) => context(i, e)} />
+          <Row item={i} live={app.live[i.id]} selected={app.selected.includes(i.id)} onselect={(e) => click(i, e)} onactivate={() => activate(i)} ontoggle={() => toggle(i)} onreveal={() => reveal(i)} oncontext={(e) => context(i, e)} />
         </div>
       {/each}
     </div>

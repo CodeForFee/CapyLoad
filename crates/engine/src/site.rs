@@ -51,6 +51,7 @@ pub struct Entry {
 fn selector(format: &str) -> String {
     match format {
         "audio" | "mp3" => "ba/b".into(),
+        id if id.strip_prefix("id:").is_some_and(is_id) => format!("b*[format_id={}]/b", &id[3..]),
         h if h.parse::<u32>().is_ok() => format!("bv*[height<={h}]+ba/b[height<={h}]/b"),
         _ => "bv*+ba/b".into(),
     }
@@ -140,6 +141,8 @@ pub struct Choices {
 #[derive(serde::Serialize, Debug, PartialEq)]
 pub struct Choice {
     pub format: String,
+    /// Sites that only say "HD" or "SD".
+    pub name: Option<String>,
     pub label: u64,
     pub fps: u64,
     pub ext: String,
@@ -185,18 +188,26 @@ fn offered(v: &serde_json::Value) -> Option<Choices> {
             by.insert(label, (limit, f));
         }
     }
-    let formats = by.into_iter().rev().map(|(label, (limit, f))| {
+    let mut formats: Vec<Choice> = by.into_iter().rev().map(|(label, (limit, f))| {
         let join = sound.filter(|_| f["acodec"] == "none");
         let total = size(f) + join.map_or(0, &size);
         Choice {
             format: limit.to_string(),
+            name: None,
             label,
             fps: f["fps"].as_f64().unwrap_or(0.0).round() as u64,
             ext: join.map_or(ext(f), |s| container(&[&ext(f), &ext(s)])),
             // Half a size would mislead.
             size: if size(f) == 0 { 0 } else { total },
         }
-    });
+    }).collect();
+    if formats.is_empty() {
+        let named = |f: &&serde_json::Value| f["vcodec"] != "none" && f["acodec"] != "none" && f["format_id"].as_str().is_some_and(is_id);
+        formats.extend(all.iter().rev().filter(named).take(6).map(|f| {
+            let id = f["format_id"].as_str().unwrap_or_default();
+            Choice { format: format!("id:{id}"), name: Some(id.to_uppercase()), label: 0, fps: 0, ext: ext(f), size: size(f) }
+        }));
+    }
     let mut audio = Vec::new();
     if let Some(s) = sound {
         let kbps = s["abr"].as_f64().or(s["tbr"].as_f64()).unwrap_or(0.0).round() as u64;
@@ -213,7 +224,12 @@ fn offered(v: &serde_json::Value) -> Option<Choices> {
     };
     let mut subs: Vec<Sub> = made.iter().filter(|(l, _)| *l != "live_chat").filter_map(|e| one(e, false)).take(30).collect();
     subs.extend(auto.iter().filter(|(l, _)| ["vi", "en"].contains(&l.as_str()) && !made.contains_key(*l)).filter_map(|e| one(e, true)));
-    Some(Choices { title: v["title"].as_str().unwrap_or("").into(), formats: formats.collect(), audio, subs })
+    Some(Choices { title: v["title"].as_str().unwrap_or("").into(), formats, audio, subs })
+}
+
+/// Goes into a yt-dlp format expression.
+fn is_id(id: &str) -> bool {
+    (1..=40).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// Goes into a yt-dlp option that reads regular expressions.
@@ -499,12 +515,15 @@ mod tests {
             {"vcodec":"vp9","acodec":"none","ext":"webm","width":1080,"height":1920,"fps":59.94}],
             "subtitles":{"en":[{"name":"English"}],"live_chat":[{}]}, "automatic_captions":{"vi":[{"name":"Vietnamese"}],"en":[{}],"fr":[{}]}});
         let c = offered(&v).unwrap();
-        let big = Choice { format: "1920".into(), label: 1080, fps: 60, ext: "mkv".into(), size: 0 };
-        let small = Choice { format: "640".into(), label: 360, fps: 0, ext: "mp4".into(), size: 1100 };
+        let big = Choice { format: "1920".into(), name: None, label: 1080, fps: 60, ext: "mkv".into(), size: 0 };
+        let small = Choice { format: "640".into(), name: None, label: 360, fps: 0, ext: "mp4".into(), size: 1100 };
         assert_eq!(c.formats, [big, small]);
         assert_eq!(c.audio.iter().map(|a| (a.format, a.kbps)).collect::<Vec<_>>(), [("audio", 128), ("mp3", 0)]);
         assert_eq!(c.subs.iter().map(|s| (s.format.as_str(), s.auto)).collect::<Vec<_>>(), [("sub:en", false), ("sub:vi", true)]);
         assert_eq!(offered(&serde_json::json!({"entries":[]})), None);
+        let c = offered(&serde_json::json!({"formats":[{"format_id":"sd"},{"format_id":"hd"},{"format_id":"x]/all"}]})).unwrap();
+        assert_eq!(c.formats.iter().map(|f| (f.format.as_str(), f.name.as_deref())).collect::<Vec<_>>(), [("id:hd", Some("HD")), ("id:sd", Some("SD"))]);
+        assert_eq!((selector("id:hd"), selector("id:a]/b")), ("b*[format_id=hd]/b".into(), "bv*+ba/b".into()));
         // A silent video offers no sound.
         assert!(offered(&serde_json::json!({"formats":[{"vcodec":"h264","acodec":"none","height":9}]})).unwrap().audio.is_empty());
         assert!(is_lang("zh-Hans") && !is_lang("all,.*") && !is_lang(""));

@@ -122,7 +122,7 @@ const origin = (sender) => [['Referer', sender.url ?? ''], ['User-Agent', naviga
 async function tagConfig(tab) {
   const o = await options();
   await loadWords((await chrome.storage.local.get('lang')).lang);
-  const keys = ['tagGet', 'tagHide', 'tagPip', 'pick', 'looking', 'sent', 'notSent', 'noVideo', 'noAppShort', 'secVideo', 'secAudio', 'secSubs', 'best', 'original', 'mobile', 'autoSub', 'back'];
+  const keys = ['tagGet', 'tagHide', 'tagPip', 'pick', 'looking', 'sent', 'notSent', 'noVideo', 'noAppShort', 'secVideo', 'secAudio', 'secSubs', 'best', 'original', 'mobile', 'autoSub', 'back', 'oldApp'];
   const words = Object.fromEntries(keys.map((k) => [k, tr(k)]));
   return { on: !tab.incognito && o.on && o.tag && !o.skipHosts.includes(hostOf(tab.url)), words };
 }
@@ -131,15 +131,16 @@ async function tagConfig(tab) {
 async function offer(tab, m) {
   const key = `tab${tab.id}`;
   const x = match((await chrome.storage.session.get(key))[key] ?? [], m);
-  let title = tab.title ?? '';
+  let title = tab.title ?? '', old = false;
   const ofPage = async (url) => {
     const r = await send({ cmd: 'formats', url });
     const plain = { height: 0, send: { url, kind: 'site' } };
-    if (!r.ok) return r.error === 'unknown command' ? [plain] : [];
+    old = r.error === 'unknown command';
+    if (!r.ok) return old ? [plain] : [];
     title = r.title;
     const site = (format) => ({ url, kind: 'site', format });
     return [
-      ...(r.formats.length ? r.formats.map((f) => ({ height: f.label, fps: f.fps, ext: f.ext, size: f.size, send: site(f.format) })) : [plain]),
+      ...(r.formats.length ? r.formats.map((f) => ({ name: f.name, height: f.label, fps: f.fps, ext: f.ext, size: f.size, send: site(f.format) })) : [plain]),
       ...r.audio.map((a) => ({ group: 'audio', ext: a.ext, kbps: a.kbps, size: a.size, send: site(a.format) })),
       ...r.subs.map((x) => ({ group: 'subs', name: x.name, auto: x.auto, ext: 'srt', send: site(x.format) })),
     ];
@@ -156,7 +157,7 @@ async function offer(tab, m) {
     let options = isHttp(page) ? await ofPage(page) : [];
     if (!options.length) options = await ofEntry();
     if (!options.length && m.href !== page && isHttp(m.href)) options = await ofPage(m.href);
-    return options.length ? { ok: true, title, options } : { ok: false, error: 'noVideo' };
+    return options.length ? { ok: true, title, options, old } : { ok: false, error: 'noVideo' };
   } catch {
     return { ok: false, error: 'noAppShort' };
   }
