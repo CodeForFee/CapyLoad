@@ -28,9 +28,14 @@
     <div class="view">
       <div class="track">
         <main class="pane" id="home">
+          <div class="acts stack">
+            <button id="page" class="primary big"><svg><use href="#i-page" /></svg><span data-t="getPage"></span></button>
+            <button id="all" class="soft"><svg><use href="#i-list" /></svg><span data-t="getAll"></span></button>
+            <button id="open" class="soft"><svg><use href="#i-open" /></svg><span data-t="openApp"></span></button>
+          </div>
+
           <div class="group">
             <label><span data-t="capture"></span><input type="checkbox" class="switch" id="on" /></label>
-            <label><span data-t="tagOn"></span><input type="checkbox" class="switch" id="tag" /></label>
             <label id="siteRow"><span class="clip" id="siteName"></span><input type="checkbox" class="switch" id="site" /></label>
           </div>
 
@@ -51,21 +56,18 @@
               <button id="more" class="link" hidden></button>
             </div>
           </section>
-
-          <div class="acts">
-            <button id="page" class="primary"><svg><use href="#i-page" /></svg><span data-t="getPage"></span></button>
-            <button id="all" class="soft" data-title="menuAll"><svg><use href="#i-list" /></svg></button>
-            <button id="open" class="soft" data-title="openApp"><svg><use href="#i-open" /></svg></button>
-          </div>
         </main>
 
         <div class="pane" id="settings" inert>
           <div class="group">
-            <label><span data-t="minSize"></span><span class="unit"><input id="minMB" type="number" min="0" step="0.5" /> MB</span></label>
-            <label class="col"><span data-t="skipExt"></span><input id="skipExt" spellcheck="false" /></label>
+            <label><span data-t="tagOn"></span><input type="checkbox" class="switch" id="tag" /></label>
+            <label><span data-t="lang"></span><select id="lang"><option value="vi">Tiếng Việt</option><option value="en">English</option></select></label>
           </div>
-          <div class="group"><label><span data-t="lang"></span><select id="lang"><option value="vi">Tiếng Việt</option><option value="en">English</option></select></label></div>
-          <h2 data-t="skipHosts"></h2>
+          <div class="group" id="custom" hidden>
+            <div class="col" id="minRow"><label for="minMB" data-t="minSize"></label><div class="pair"><span class="unit"><input id="minMB" type="number" min="0" step="0.5" /> MB</span><button class="link" id="minAuto" data-t="auto"></button></div></div>
+            <div class="col" id="extRow"><label for="skipExt" data-t="skipExt"></label><div class="pair"><input id="skipExt" spellcheck="false" /><button class="link" id="extAuto" data-t="auto"></button></div></div>
+          </div>
+          <h2 id="hostsTitle" data-t="skipHosts"></h2>
           <div class="chips" id="hosts"></div>
         </div>
       </div>
@@ -75,7 +77,7 @@
       <svg class="capy" viewBox="0 0 200 130" aria-hidden="true"><path class="sea" d="M8 101c10-5 18-5 28 0s18 5 28 0 18-5 28 0 18 5 28 0 18-5 28 0 18 5 28 0 10-4 16-4" /><circle class="yuzu float" cx="100" cy="88" r="11" /></svg>
       <b data-t="lostTitle"></b>
       <p data-t="noApp"></p>
-      <div class="acts"><button id="install" class="primary" data-t="install"></button><button id="retry" class="soft wide" data-t="retry"></button></div>
+      <div class="acts"><button id="install" class="primary" data-t="install"></button><button id="retry" class="soft" data-t="retry"></button></div>
     </div>
     <script src="i18n.js"></script>
     <script src="media.js"></script>
