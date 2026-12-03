@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./App-B-T-_cHG.css"])))=>i.map(i=>d[i]);
+import{x as e}from"./index-client-DM7Z_Csm.js";import{t}from"./preload-helper-Do0izRBh.js";window.__TAURI_INTERNALS__||await t(()=>import(`./mock-D1EcEVvH.js`),[],import.meta.url);var{default:n}=await t(async()=>{let{default:e}=await import(`./App-11-i5SWN.js`);return{default:e}},__vite__mapDeps([0]),import.meta.url);e(n,{target:document.getElementById(`app`)});

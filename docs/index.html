@@ -48,8 +48,18 @@ header a { margin-left: 10px; font-weight: 500; font-size: 16px; }
 .get:hover { background: var(--amber); transform: translateY(-2px) rotate(-.6deg); }
 .get small { font-weight: 400; font-size: 15px; opacity: .72; }
 .shot { margin: clamp(46px, 8vh, 90px) 0 0; }
-.shot img { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 30px 90px rgb(26 24 20 / .2), 0 0 0 1px var(--line); }
-.shot figcaption { margin-top: 14px; font-size: 15px; color: var(--dim); }
+.frame { border-radius: 16px; overflow: hidden; box-shadow: 0 30px 90px rgb(26 24 20 / .2), 0 0 0 1px var(--line); background: var(--paper); }
+.frame iframe { display: block; border: 0; width: 100%; height: 660px; }
+.shot figcaption { margin-top: 18px; display: grid; gap: 14px; }
+.shot figcaption p { font-size: 15px; color: var(--dim); }
+.try { display: flex; flex-wrap: wrap; gap: 8px; }
+.try button { font: inherit; font-size: 16px; font-weight: 500; color: var(--ink); background: none; border: 1.5px solid var(--line); border-radius: 99px; padding: 5px 16px 7px; cursor: pointer; transition: background .2s, color .2s, border-color .2s; }
+.try button:hover { border-color: var(--amber); }
+.try button[aria-pressed=true] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.film .text { margin: 28px 0 40px; max-width: 38em; }
+.film .frame iframe { height: 560px; }
+.film .note { margin-top: 18px; min-height: 1.6em; font-size: 16px; }
+.film .note b { color: var(--amber); }
 
 section { padding-top: clamp(110px, 17vh, 200px); }
 
@@ -105,6 +115,7 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
 
 @media (max-width: 800px) {
   body { font-size: 17px; }
+  .frame { overflow-x: auto; } .shot .frame iframe { width: 720px; height: 560px; } .film .frame iframe { height: 520px; }
   .lead, .how, .habits > div { grid-template-columns: minmax(0, 1fr); }
   .nots { columns: 1; }
   .race div { grid-template-columns: 92px 1fr; gap: 10px; font-size: 16px; }
@@ -138,10 +149,28 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
         <a class="get" href="#tai" data-en="Get it for Windows <small>free, 58 MB</small>">Tải cho Windows <small>miễn phí, 58 MB</small></a>
       </div>
       <figure class="shot">
-        <img src="app.png" alt="Cửa sổ CapyLoad với vài lượt tải đang chạy, vòng tiến độ quanh biểu tượng từng file và thanh dán link ở đáy." width="2120" height="1360">
-        <figcaption data-en="This is the whole app. No sidebar, no ads, no pricing table.">Cả ứng dụng là đây. Không sidebar, không quảng cáo, không bảng giá.</figcaption>
+        <div class="frame"><iframe id="app" title="CapyLoad" allow="clipboard-write"></iframe></div>
+        <figcaption>
+          <p data-en="This is the whole app, and it works: click anything. The downloads are only pretending.">Cả ứng dụng là đây, và nó chạy thật: bấm chỗ nào cũng được. Chỉ có các lượt tải là giả vờ.</p>
+          <div class="try" role="group" aria-label="Demo">
+            <button type="button" data-show="add" data-en="Add a link">Thêm link</button>
+            <button type="button" data-show="video" data-en="A video page">Link video</button>
+            <button type="button" data-show="info" data-en="Inside a download">Xem bên trong</button>
+            <button type="button" data-show="menu" data-en="Right-click menu">Menu chuột phải</button>
+            <button type="button" data-show="fix" data-en="Replace a dead link">Thay link hỏng</button>
+            <button type="button" data-show="settings" data-en="Settings">Cài đặt</button>
+            <button type="button" data-show="theme" data-en="Light or dark">Sáng hay tối</button>
+          </div>
+        </figcaption>
       </figure>
     </div>
+
+    <section class="film" aria-labelledby="h-film">
+      <h2 id="h-film" data-en="Press it on the video">Bấm ngay trên video</h2>
+      <p class="text" data-en="With the Chrome and Edge extension, a small button waits in the corner of every video. Press it, choose a size, sound only or subtitles, and it is out of your way again. Try it here: whatever you choose appears in the app above.">Có tiện ích cho Chrome và Edge, một nút nhỏ nằm chờ ở góc mỗi video. Bấm vào, chọn chất lượng, âm thanh hay phụ đề, rồi nó lại thu mình. Thử luôn ở đây: chọn gì thì nó hiện trong ứng dụng phía trên.</p>
+      <div class="frame"><iframe id="film" title="Video" loading="lazy"></iframe></div>
+      <p class="note" aria-live="polite"></p>
+    </section>
 
     <section class="how" aria-labelledby="h-how">
       <div>
@@ -236,7 +265,6 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ---- two languages: Vietnamese is in the page, English sits next to it
 const TITLE = { vi: document.title, en: 'CapyLoad: fast downloads without a ripple' };
-const ALT = { vi: document.querySelector('.shot img').alt, en: 'The CapyLoad window: a few downloads running, progress rings around each file icon, a bar for pasting links at the bottom.' };
 const texts = [...document.querySelectorAll('[data-en]')].map((el) => ({ el, vi: el.innerHTML, en: el.dataset.en }));
 const store = (v) => { try { return v ? localStorage.setItem('lang', v) : localStorage.getItem('lang'); } catch { return null; } };
 const asked0 = new URLSearchParams(location.search).get('lang');
@@ -246,18 +274,48 @@ function speak(l) {
   for (const x of texts) x.el.innerHTML = x[l];
   document.documentElement.lang = l;
   document.title = TITLE[l];
-  document.querySelector('.shot img').alt = ALT[l];
   const b = document.getElementById('lang');
   b.textContent = l === 'vi' ? 'EN' : 'VI';
   b.setAttribute('aria-label', l === 'vi' ? 'Switch to English' : 'Chuyển sang tiếng Việt');
 }
-document.getElementById('lang').onclick = () => {
-  speak(lang === 'vi' ? 'en' : 'vi');
-  store(lang);
+const appFrame = document.getElementById('app'), film = document.getElementById('film'), note = document.querySelector('.film .note');
+const tell = (m) => appFrame.contentWindow.postMessage(m, location.origin);
+function frames() {
+  film.src = `video.html?lang=${lang}`;
+  note.textContent = '';
+  appFrame.title = lang === 'vi' ? 'Ứng dụng CapyLoad, bản dùng thử' : 'The CapyLoad app, a working demo';
+}
+function turn(l) {
+  speak(l);
+  store(l);
+  frames();
+  tell({ capy: 'lang', lang: l });
   seen = -1; move(); draw();
   if (say.textContent) say.textContent = SAY[lang][want];
-};
+}
+document.getElementById('lang').onclick = () => turn(lang === 'vi' ? 'en' : 'vi');
 speak(lang);
+appFrame.src = `app/index.html?lang=${lang}`;
+frames();
+const tries = [...document.querySelectorAll('.try button')];
+for (const b of tries) b.onclick = () => {
+  for (const x of tries) x.setAttribute('aria-pressed', x === b);
+  tell({ capy: 'show', what: b.dataset.show });
+};
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin) return;
+  const m = e.data ?? {};
+  // Changed in the app's own settings: the page follows.
+  if (m.capy === 'lang' && e.source === appFrame.contentWindow && m.lang !== lang && TITLE[m.lang]) turn(m.lang);
+  if (m.capy === 'picked' && e.source === film.contentWindow) {
+    tell({ capy: 'add', url: 'https://www.youtube.com/watch?v=capy', name: m.name, size: m.size });
+    const b = document.createElement('b'), a = document.createElement('a');
+    b.textContent = m.name;
+    a.href = '#app';
+    a.textContent = lang === 'vi' ? 'xem trong ứng dụng' : 'see it in the app';
+    note.replaceChildren(lang === 'vi' ? 'Đã gửi ' : 'Sent ', b, ', ', a, '.');
+  }
+});
 
 // ---- the swimmer
 const swim = document.querySelector('.swim'), pct = document.querySelector('.pct');

@@ -12,7 +12,7 @@
 ![Rust, Tauri 2, Svelte 5](https://img.shields.io/badge/Rust-Tauri%202%20%C2%B7%20Svelte%205-191815)
 
 [Download](https://github.com/CodeForFee/CapyLoad/releases/latest) ·
-[Website](https://codeforfee.github.io/CapyLoad/) ·
+[Try it online](https://codeforfee.github.io/CapyLoad/) ·
 [Report a problem](https://github.com/CodeForFee/CapyLoad/issues) ·
 [Tiếng Việt](README.vi.md)
 
@@ -126,7 +126,7 @@ Tests that use the real network are marked `ignored`.
 | `src-tauri` | Windows app: tray, browser bridge, updates |
 | `ui` | Interface, Svelte 5 |
 | `extension` | Chrome and Edge extension, Manifest V3 |
-| `docs` | Website |
+| `docs` | Website. `pnpm demo` rebuilds the working copy of the app shown there |
 
 <details>
 <summary>Releasing</summary>

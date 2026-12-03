@@ -12,7 +12,7 @@
 ![Rust, Tauri 2, Svelte 5](https://img.shields.io/badge/Rust-Tauri%202%20%C2%B7%20Svelte%205-191815)
 
 [Tải về](https://github.com/CodeForFee/CapyLoad/releases/latest) ·
-[Trang giới thiệu](https://codeforfee.github.io/CapyLoad/) ·
+[Dùng thử trên web](https://codeforfee.github.io/CapyLoad/) ·
 [Báo lỗi](https://github.com/CodeForFee/CapyLoad/issues) ·
 [English](README.md)
 
@@ -126,7 +126,7 @@ Test dùng mạng thật được đánh dấu `ignored`.
 | `src-tauri` | Ứng dụng Windows: khay, cầu nối trình duyệt, cập nhật |
 | `ui` | Giao diện, Svelte 5 |
 | `extension` | Tiện ích Chrome và Edge, Manifest V3 |
-| `docs` | Trang giới thiệu |
+| `docs` | Trang giới thiệu. `pnpm demo` dựng lại bản dùng thử của app trên trang |
 
 <details>
 <summary>Phát hành</summary>

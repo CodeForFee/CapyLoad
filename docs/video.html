@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>CapyLoad</title>
+<style>
+html, body { margin: 0; height: 100%; background: #2a1a0c; overflow: hidden; }
+#stage, #stage::part(v) { position: absolute; inset: 0; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="app/words.js"></script>
+<script>
+// A film of our own, drawn live. It sits in a shadow root, so a visitor's real extension does not add a second bar.
+const lang = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'vi';
+document.documentElement.lang = lang;
+const root = document.getElementById('stage').attachShadow({ mode: 'open' });
+const video = document.createElement('video');
+video.muted = video.playsInline = video.autoplay = true;
+video.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
+video.setAttribute('aria-label', lang === 'vi' ? 'Phim mẫu: capybara bơi lúc hoàng hôn' : 'Sample film: a capybara swimming at sunset');
+root.append(video);
+const c = document.createElement('canvas'), g = c.getContext('2d');
+c.width = 1280; c.height = 720;
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const body = new Path2D('M14 150C8 92 46 56 104 55c17 0 31 2 44 8 4-13 14-19 23-17s12 12 8 22l-4 7c25 11 42 28 45 50 1 15-8 25-22 25z');
+function wave(y, amp, len, speed, color, t) {
+  g.fillStyle = color;
+  g.beginPath();
+  g.moveTo(0, 720);
+  for (let x = 0; x <= 1280; x += 16) g.lineTo(x, y + Math.sin(x / len + t * speed) * amp);
+  g.lineTo(1280, 720);
+  g.fill();
+}
+function draw(ms) {
+  const t = ms / 1000, sky = g.createLinearGradient(0, 0, 0, 560);
+  for (const [k, v] of [[0, '#4a2a12'], [0.45, '#b9650f'], [1, '#f7cf8e']]) sky.addColorStop(k, v);
+  g.fillStyle = sky;
+  g.fillRect(0, 0, 1280, 720);
+  g.fillStyle = '#fff1d0';
+  g.beginPath();
+  g.arc(930, 400, 96, 0, 7);
+  g.fill();
+  g.fillStyle = 'rgb(58 32 12 / .5)';
+  g.beginPath();
+  g.moveTo(0, 470);
+  for (const [x, y] of [[170, 360], [330, 440], [520, 330], [720, 452], [1000, 404], [1280, 468], [1280, 720], [0, 720]]) g.lineTo(x, y);
+  g.fill();
+  wave(480, 7, 90, 0.9, '#c87a24', t);
+  const x = ((t * 46) % 1700) - 240, y = 418 + Math.sin(t * 1.7) * 7;
+  g.save();
+  g.translate(x, y);
+  g.rotate(Math.sin(t * 1.7 + 1) * 0.02);
+  g.scale(1.25, 1.25);
+  g.fillStyle = '#6b4322';
+  g.strokeStyle = '#2a1a0c';
+  g.lineWidth = 4;
+  g.fill(body);
+  g.stroke(body);
+  g.fillStyle = '#2a1a0c';
+  g.beginPath();
+  g.arc(168, 96, 5, 0, 7);
+  g.fill();
+  g.fillStyle = '#f2b04e';
+  g.beginPath();
+  g.arc(104, 28, 20, 0, 7);
+  g.fill();
+  g.restore();
+  wave(560, 10, 120, -1.1, '#a85a0c', t);
+  wave(628, 13, 150, 0.8, '#74400b', t);
+  if (!still) requestAnimationFrame(draw);
+}
+draw(9000);
+if (still) setInterval(() => draw(9000), 1000); // a stream needs frames to show anything
+video.srcObject = c.captureStream(30);
+video.play().catch(() => {});
+
+// What the extension would get from the browser and from the app.
+const find = document.querySelectorAll.bind(document);
+document.querySelectorAll = (q) => (q === 'video' ? [video] : find(q));
+const MB = 1048576, film = lang === 'vi' ? 'Capybara bơi lúc hoàng hôn' : 'A capybara at sunset';
+const v = (height, fps, ext, mb) => ({ height, fps, ext, size: mb * MB, send: { file: `${film} ${height}p.${ext}`, size: mb * MB } });
+const options = [
+  v(2160, 60, 'mkv', 648), v(1440, 60, 'mkv', 315), v(1080, 60, 'mp4', 134), v(720, 60, 'mp4', 75), v(480, 30, 'mp4', 32), v(360, 30, 'mp4', 23),
+  { group: 'audio', ext: 'm4a', kbps: 130, size: 9.5 * MB, send: { file: `${film}.m4a`, size: 9.5 * MB } },
+  { group: 'audio', ext: 'mp3', size: 0, send: { file: `${film}.mp3`, size: 12 * MB } },
+  { group: 'subs', name: 'Tiếng Việt', ext: 'srt', send: { file: `${film}.vi.srt`, size: 60000 } },
+  { group: 'subs', name: 'English', auto: true, ext: 'srt', send: { file: `${film}.en.srt`, size: 60000 } },
+];
+const answer = (m) => {
+  if (m.cmd === 'tag') return { on: true, words: WORDS[lang] };
+  if (m.cmd === 'choices') return { ok: true, final: true, title: film, options };
+  if (m.cmd === 'media') parent.postMessage({ capy: 'picked', name: m.file, size: m.size }, location.origin);
+  return { ok: true };
+};
+window.chrome = {
+  runtime: { id: 'demo', sendMessage: (m) => new Promise((ok) => setTimeout(() => ok(answer(m)), m.cmd === 'media' ? 500 : 30)), onMessage: { addListener() {} } },
+  storage: { onChanged: { addListener() {} } },
+};
+</script>
+<script src="app/tag.js"></script>
+</body>
+</html>

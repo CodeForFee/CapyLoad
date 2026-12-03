@@ -135,7 +135,7 @@
     return b;
   };
   const size = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 104857 ? `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-  const called = (h, w) => ({ 4320: '8K', 2160: '4K', 1440: '2K', 1080: 'Full HD', 720: 'HD', 480: 'SD' })[h] ?? (h ? (h <= 360 ? w.mobile : `${h}p`) : w.best);
+  const called = (h, w) => ({ 4320: '8K', 2160: '4K', 1440: '2K', 1080: 'Full HD', 720: 'HD', 480: 'SD' })[h] ?? (h === 360 ? w.mobile : h ? `${h}p` : w.best);
 
   function build() {
     const w = conf.words;

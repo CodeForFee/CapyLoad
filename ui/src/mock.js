@@ -1,40 +1,112 @@
-// Development stand-in for the Rust side.
+// Stand-in for the Rust side: `pnpm dev` in a browser, and the app visitors can try on the website.
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 
-const GB = 1e9;
-const item = (id, name, status, done, total, extra = {}) => ({
-  id, name, status, done, total, url: `https://cdn.example.com/${name}`, mirrors: [], dir: 'D:\\Downloads',
-  error: null, changed: false, created: 1796000000 + id, finished: status === 'done' ? 1796000900 + id : 0, ...extra,
+const GB = 1e9, MB = 1e6;
+const query = new URLSearchParams(location.search);
+const demo = import.meta.env.MODE === 'demo';
+const start = ['vi', 'en'].includes(query.get('lang')) ? query.get('lang') : 'vi';
+const NAMES = {
+  vi: { 2: 'Bài giảng Giải tích 2.mp4', 6: 'bao-cao-quy-3.pdf', 7: 'Bản nhạc mưa.flac', 8: 'Ảnh cưới Hội An.zip' },
+  en: { 2: 'Calculus II, lecture 14.mp4', 6: 'report-q3.pdf', 7: 'Rainy afternoon.flac', 8: 'Wedding photos Hoi An.zip' },
+};
+const SAY = {
+  vi: { none: 'Bản thử trên web: ở đây không có tệp thật.', pick: 'Bản thử trên web: không mở được thư mục máy bạn.' },
+  en: { none: 'Web demo: there is no real file here.', pick: 'Web demo: your folders cannot be opened.' },
+};
+const now = () => Math.floor(Date.now() / 1000);
+const make = (id, name, status, done, total, extra = {}) => ({
+  id, name, status, done, total, kind: 'http', format: '', url: `https://cdn.example.com/${encodeURIComponent(name)}`, mirrors: [], dir: 'D:\\Downloads',
+  error: null, changed: false, created: now() - 900 + id, finished: status === 'done' ? now() - 4000 + id * 60 : 0, rate: 14 * MB, ...extra,
 });
 let items = [
-  item(0, 'Phim tài liệu', 'paused', 0, 0, { kind: 'site' }),
-  item(1, 'ubuntu-26.04-desktop-amd64.iso', 'running', 2.1 * GB, 6.2 * GB),
-  item(2, 'Bài giảng Giải tích 2 - buổi 14.mp4', 'running', 0.4 * GB, 0.9 * GB),
-  item(3, 'blender-5.1-windows-x64.msi', 'paused', 0.12 * GB, 0.41 * GB),
-  item(4, 'dataset-part-03.7z', 'error', 0.7 * GB, 1.3 * GB, { error: 'server answered HTTP 403' }),
-  item(5, 'nightly-build.zip', 'error', 0.2 * GB, 0.5 * GB, { changed: true, error: 'changed' }),
-  item(6, 'bao-cao-quy-3.pdf', 'done', 8e6, 8e6),
-  item(7, 'lofi-mix.flac', 'done', 3.1e8, 3.1e8),
-  item(8, 'photos-hoi-an.zip', 'queued', 0, 0),
+  make(1, 'ubuntu-26.04-desktop-amd64.iso', 'running', 2.1 * GB, 6.2 * GB, { rate: 46 * MB }),
+  make(2, NAMES[start][2], 'running', 0.24 * GB, 0.9 * GB, { rate: 12 * MB }),
+  make(3, 'blender-5.1-windows-x64.msi', 'paused', 0.12 * GB, 0.41 * GB, { rate: 24 * MB }),
+  make(4, 'dataset-part-03.7z', 'error', 0.7 * GB, 1.3 * GB, { error: 'server answered HTTP 403' }),
+  make(5, 'nightly-build.zip', 'error', 0.2 * GB, 0.5 * GB, { changed: true, error: 'changed' }),
+  make(6, NAMES[start][6], 'done', 8 * MB, 8 * MB),
+  make(7, NAMES[start][7], 'done', 310 * MB, 310 * MB),
+  make(8, NAMES[start][8], 'queued', 0, 1.4 * GB, { rate: 30 * MB }),
 ];
-if (location.search === '?empty') items = [];
+if (query.has('empty')) items = [];
 const settings = {
-  dir: 'D:\\Downloads', categorize: true, maxParallel: 4, maxConns: 128, limit: 0, proxy: '',
-  seedRatio: 1, doh: false, localAddrs: '', autostart: false, clipboard: false, schedule: false, startAt: '01:00', stopAt: '06:00', whenDone: '', lang: 'vi', theme: 'system', notify: true,
+  dir: 'D:\\Downloads', categorize: true, maxParallel: 3, maxConns: 128, limit: 0, proxy: '',
+  seedRatio: 1, doh: false, localAddrs: '', autostart: false, clipboard: false, schedule: false, startAt: '01:00', stopAt: '06:00', whenDone: '', lang: start, theme: 'system', notify: true,
 };
+let lang = start, next = 100;
+
+const listeners = {};
+const emit = (event, payload) => (listeners[event] ?? []).forEach((id) => window.__TAURI_INTERNALS__.runCallback(id, { event, id, payload }));
+const changed = (i) => emit('item', { type: 'changed', item: { ...i } });
+const each = (ids, f) => items.filter((i) => ids.includes(i.id)).forEach((i) => (f(i), changed(i)));
+const last = (url) => {
+  try {
+    return decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() ?? '');
+  } catch {
+    return '';
+  }
+};
+const isPage = (url) => /youtu|facebook|tiktok|instagram|vimeo/.test(url);
+const none = () => {
+  throw SAY[lang].none;
+};
+
+function add({ url, name, format = '', dir, size }) {
+  const page = isPage(url), torrent = url.startsWith('magnet:');
+  const i = make(next++, name || (page ? 'Big Buck Bunny.mp4' : torrent ? new URLSearchParams(url.slice(8)).get('dn') || 'torrent' : last(url) || 'download.bin'), 'queued', 0, size || 420 * MB, {
+    url, format, dir: dir || settings.dir, kind: page ? 'site' : torrent ? 'torrent' : 'http', rate: (22 + Math.random() * 26) * MB,
+  });
+  items.push(i);
+  changed(i);
+  return i.id;
+}
+
 const handlers = {
+  boot: () => ({ items: items.map((i) => ({ ...i })), settings: { ...settings }, version: __VERSION__ }),
   net_check: () => null,
-  update_check: () => (location.search === '?update' ? { version: '0.3.0', notes: '' } : null),
-  zip_list: () => [{ name: 'a/b.txt', size: 5 }],
-  site_list: () => [{ url: 'https://y/1', title: 'Tập 1' }, { url: 'https://y/2', title: 'Tập 2' }],
-  boot: () => ({ items, settings, version: '0.1.0' }),
+  update_check: () => (query.has('update') ? { version: '0.3.0', notes: '' } : null),
+  update_download: async () => {
+    for (let k = 0; k <= 20; k++) {
+      emit('update', [k, 20]);
+      await new Promise((r) => setTimeout(r, 70));
+    }
+  },
+  update_install: none,
+  zip_list: () => [{ name: 'photos/01.jpg', size: 4 * MB }, { name: 'photos/02.jpg', size: 5 * MB }, { name: 'readme.txt', size: 1200 }],
+  site_list: () => [{ url: 'https://www.youtube.com/watch?v=1', title: 'Big Buck Bunny 1' }, { url: 'https://www.youtube.com/watch?v=2', title: 'Big Buck Bunny 2' }],
+  scan_page: () => ['https://cdn.example.com/a.zip', 'https://cdn.example.com/b.zip'],
   probe: ({ url }) =>
     new Promise((ok, no) =>
-      setTimeout(() => (url.includes('bad') ? no('server answered HTTP 404') : ok(url.startsWith('magnet:') ? { kind: 'torrent', name: 'pack', total: 6e6, ranges: true, files: [{ index: 0, name: 'a.mkv', size: 5e6 }, { index: 1, name: 'b.srt', size: 1e6 }] } : url.includes('youtube') ? { kind: 'site', name: '', total: null } : { kind: 'http', html: url.includes('page'), name: url.split('/').pop() || 'download', total: 734003200, ranges: true })), 500),
+      setTimeout(() => {
+        if (url.includes('bad')) no('server answered HTTP 404');
+        else if (url.startsWith('magnet:')) ok({ kind: 'torrent', name: 'pack', total: 6 * MB, ranges: true, files: [{ index: 0, name: 'a.mkv', size: 5 * MB }, { index: 1, name: 'b.srt', size: MB }] });
+        else if (isPage(url)) ok({ kind: 'site', name: '', total: null });
+        else ok({ kind: 'http', html: url.includes('page'), name: last(url) || 'download.bin', total: 734003200, ranges: true });
+      }, 450),
     ),
+  add: ({ req }) => add(req),
+  pause: ({ ids }) => each(ids, (i) => /running|queued/.test(i.status) && (i.status = 'paused')),
+  resume: ({ ids, restart }) => each(ids, (i) => {
+    if (i.status === 'done') return;
+    if (restart) i.done = 0;
+    Object.assign(i, { status: 'queued', error: null, changed: false });
+  }),
+  remove: ({ ids }) => {
+    items = items.filter((i) => !ids.includes(i.id));
+    ids.forEach((id) => emit('item', { type: 'removed', id }));
+  },
+  set_url: ({ id, url }) => each([id], (i) => Object.assign(i, { url, status: 'queued', error: null, changed: false })),
+  set_settings: ({ settings: s }) => {
+    Object.assign(settings, s);
+    speak(s.lang);
+    window.parent !== window && window.parent.postMessage({ capy: 'lang', lang: s.lang }, location.origin);
+  },
+  open_item: none,
+  'plugin:dialog|open': () => {
+    throw SAY[lang].pick;
+  },
 };
 mockWindows('main');
-const listeners = {};
 mockIPC((cmd, args) => {
   if (cmd === 'plugin:event|listen') {
     (listeners[args.event] ??= []).push(args.handler);
@@ -42,20 +114,79 @@ mockIPC((cmd, args) => {
   }
   return handlers[cmd]?.(args) ?? null;
 });
-const emit = (event, payload) =>
-  (listeners[event] ?? []).forEach((id) => window.__TAURI_INTERNALS__.runCallback(id, { event, id, payload }));
-let got = { 1: 0, 2: 0 };
+
 setInterval(() => {
-  const live = items.slice(1, 3).map((i) => {
-    const d = (i.id === 1 ? 11e6 : 3e6) * (0.8 + Math.random() * 0.4);
-    got[i.id] += d;
-    i.done = Math.min(i.total, i.done + d);
-    const n = i.id === 1 ? 32 : 16;
+  const busy = items.filter((i) => i.status === 'running');
+  for (const i of items.filter((i) => i.status === 'queued').slice(0, Math.max(0, settings.maxParallel - busy.length))) {
+    i.status = 'running';
+    changed(i);
+  }
+  const live = [];
+  for (const i of items.filter((i) => i.status === 'running')) {
+    i.got = (i.got ?? 0) + (i.rate / 4) * (0.82 + Math.random() * 0.36);
+    i.done = Math.min(i.total, i.done + (i.rate / 4) * (0.82 + Math.random() * 0.36));
+    if (i.done >= i.total) {
+      Object.assign(i, { status: 'done', finished: now() });
+      changed(i);
+      // The shop window never runs empty.
+      if (demo && i.id === 2) setTimeout(() => items.includes(i) && (Object.assign(i, { status: 'queued', done: 0 }), changed(i)), 9000);
+      continue;
+    }
+    const n = i.rate > 30 * MB ? 32 : 16, p = i.done / i.total;
     const active = Array.from({ length: n }, (_, k) => {
       const s = (k / n) * i.total, w = i.total / n;
-      return [s + w * Math.min(0.97, (i.done / i.total) * (0.6 + ((k * 37) % 50) / 60)), s + w];
+      return [s + w * Math.min(0.97, p * (0.6 + ((k * 37) % 50) / 60)), s + w];
     });
-    return { id: i.id, total: i.total, done: i.done, received: got[i.id], conns: n, target: n, resumable: true, bottleneck: i.id === 1 ? 'network' : 'server', active, name: i.name };
-  });
+    live.push({ id: i.id, total: i.total, done: i.done, received: i.got, conns: n, target: n, resumable: true, bottleneck: i.rate > 30 * MB ? 'network' : 'server', active, name: i.name });
+  }
   emit('live', live);
 }, 250);
+
+function speak(l) {
+  if (!NAMES[l] || l === lang) return;
+  for (const i of items) {
+    if (NAMES[lang][i.id] === i.name) {
+      i.name = NAMES[l][i.id];
+      changed(i);
+    }
+  }
+  lang = settings.lang = l;
+}
+
+// The website around the demo: same origin only.
+addEventListener('message', async (e) => {
+  if (e.origin !== location.origin || !e.data?.capy) return;
+  const { app } = await import('./state.svelte.js');
+  const m = e.data, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const row = (id) => document.getElementById(`row-${id}`);
+  if (m.capy === 'lang') {
+    speak(m.lang);
+    app.settings.lang = m.lang;
+  } else if (m.capy === 'add') {
+    app.dialog = null;
+    app.filter = 'all';
+    const id = add(m);
+    app.selected = [id];
+    await wait(350);
+    row(id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  } else if (m.capy === 'show') {
+    const busy = app.dialog;
+    app.dialog = null;
+    app.query = '';
+    app.filter = 'all';
+    await wait(busy ? 400 : 60); // a closing dialog would be reused with its old contents
+    const first = items.find((i) => i.status === 'running') ?? items[0];
+    if (m.what === 'add') app.dialog = { kind: 'add', text: 'https://cdn.example.com/film-2026-1080p.mkv' };
+    else if (m.what === 'video') app.dialog = { kind: 'add', text: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' };
+    else if (m.what === 'settings') app.dialog = { kind: 'settings' };
+    else if (m.what === 'info') first && row(first.id)?.click();
+    else if (m.what === 'theme') app.settings.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    else if (m.what === 'menu' && first) {
+      const r = row(first.id).getBoundingClientRect();
+      row(first.id).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 130, clientY: r.top + 30 }));
+    } else if (m.what === 'fix') {
+      const bad = items.find((i) => i.status === 'error' && !i.changed);
+      if (bad) app.dialog = { kind: 'link', item: bad };
+    }
+  }
+});
