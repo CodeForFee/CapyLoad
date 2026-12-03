@@ -100,11 +100,14 @@ struct Reply {
     version: &'static str,
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     choices: Option<site::Choices>,
+    /// A newer version of the app and the extension.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    update: Option<String>,
 }
 
 impl From<Result<(), String>> for Reply {
     fn from(r: Result<(), String>) -> Self {
-        Reply { ok: r.is_ok(), error: r.err(), version: env!("CARGO_PKG_VERSION"), choices: None }
+        Reply { ok: r.is_ok(), error: r.err(), version: env!("CARGO_PKG_VERSION"), choices: None, update: None }
     }
 }
 
@@ -119,6 +122,7 @@ async fn handle(app: &tauri::AppHandle, raw: &[u8]) -> Reply {
     let mgr = app.state::<Arc<Manager>>().inner().clone();
     match m.cmd.as_str() {
         "ping" => Ok(()),
+        "update" => crate::update::run(app).await.map_err(|e| e.to_string()),
         "show" => {
             crate::show(app);
             Ok(())
@@ -244,7 +248,9 @@ pub async fn serve(app: tauri::AppHandle) {
                 }
                 let mut buf = vec![0; n];
                 pipe.read_exact(&mut buf).await?;
-                let out = serde_json::to_vec(&handle(&app, &buf).await)?;
+                let mut reply = handle(&app, &buf).await;
+                reply.update = crate::update::known(&app);
+                let out = serde_json::to_vec(&reply)?;
                 pipe.write_u32_le(out.len() as u32).await?;
                 pipe.write_all(&out).await?;
                 // Wait for the client to hang up, otherwise it may lose the reply.

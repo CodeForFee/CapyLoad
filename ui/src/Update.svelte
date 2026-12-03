@@ -12,7 +12,9 @@
     const look = () => invoke('update_check').then((u) => (app.update = u), () => {});
     const first = setTimeout(look, 4000), again = setInterval(look, 6 * 3600e3);
     const un = listen('update', ({ payload: [got, total] }) => (pct = total ? Math.floor((got / total) * 100) : 0));
+    const found = listen('update-found', ({ payload }) => (app.update = payload));
     return () => {
+      found.then((f) => f());
       clearTimeout(first);
       clearInterval(again);
       un.then((f) => f());

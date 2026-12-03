@@ -24,6 +24,7 @@ const vi = {
   kind_http: 'Tệp', kind_ftp: 'FTP', kind_sftp: 'SFTP', kind_hls: 'Video HLS', kind_site: 'Trang video', kind_torrent: 'Torrent', kind_metalink: 'Metalink',
   asVideo: 'Tìm video trong trang này', scan: 'Quét link tệp trong trang', noLinks: 'Không thấy link tệp nào trong trang.', quality: 'Chất lượng', best: 'Chất lượng cao nhất', audioOnly: 'Chỉ lấy âm thanh',
   subs: 'Kèm phụ đề', playlist: 'Xem danh sách phát', zip: 'Nội dung tệp ZIP',
+  sExt: 'Tiện ích Chrome, Edge', sExtOpen: 'Mở thư mục', sExtHint: 'Nạp thư mục này vào trình duyệt một lần; về sau tiện ích tự cập nhật cùng ứng dụng.',
   sAuto: 'Khởi động cùng Windows (chạy ở khay)', sClip: 'Hỏi tải khi sao chép link tệp', sSeed: 'Tỉ lệ chia sẻ torrent', sNics: 'Dùng nhiều card mạng (IP)', sNicsHint: 'Địa chỉ IP của từng card, cách nhau dấu phẩy. Để trống để Windows chọn.',
   sDoh: 'Tra tên miền mã hóa (DoH)', sTcp: 'Windows đang giới hạn tốc độ từng kết nối (TCP autotuning: {0}).', sTcpFix: 'Bật lại (cần quyền quản trị)', sTime: 'Hẹn giờ', sSched: 'Chỉ tải trong khung giờ', sFrom: 'Từ', sTo: 'Đến', sDone: 'Khi tải xong hết', doNothing: 'Không làm gì', sleep: 'Cho máy ngủ', shutdown: 'Tắt máy sau 1 phút',
 };
@@ -53,6 +54,7 @@ const en = {
   kind_http: 'File', kind_ftp: 'FTP', kind_sftp: 'SFTP', kind_hls: 'HLS video', kind_site: 'Video page', kind_torrent: 'Torrent', kind_metalink: 'Metalink',
   asVideo: 'Find the video on this page', scan: 'Scan page for file links', noLinks: 'No file links on this page.', quality: 'Quality', best: 'Best quality', audioOnly: 'Audio only',
   subs: 'With subtitles', playlist: 'Show playlist', zip: 'Inside this ZIP',
+  sExt: 'Chrome and Edge extension', sExtOpen: 'Open folder', sExtHint: 'Load this folder into the browser once; after that the extension updates together with the app.',
   sAuto: 'Start with Windows (in the tray)', sClip: 'Offer to download copied file links', sSeed: 'Torrent share ratio, then stop', sNics: 'Use several network cards (IPs)', sNicsHint: 'IP address of each card, separated by commas. Empty lets Windows choose.',
   sDoh: 'Encrypted name lookup (DoH)', sTcp: 'Windows is limiting each connection (TCP autotuning: {0}).', sTcpFix: 'Restore default (administrator)', sTime: 'Schedule', sSched: 'Only download between', sFrom: 'From', sTo: 'To', sDone: 'When everything is finished (once)', doNothing: 'Do nothing', sleep: 'Sleep', shutdown: 'Shut down after 1 minute',
 };

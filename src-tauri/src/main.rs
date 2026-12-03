@@ -164,6 +164,23 @@ fn open_item(id: i64, reveal: bool, m: Mgr) -> Res<()> {
     Ok(())
 }
 
+/// The folder to load into the browser once; every update of the app brings the extension along.
+#[tauri::command]
+fn open_extension(app: AppHandle) -> Res<()> {
+    let dir = app.path().resource_dir().map_err(msg)?.join("extension");
+    if !dir.join("manifest.json").is_file() {
+        return Err("missing".into());
+    }
+    Command::new("explorer.exe").arg(dunce(&dir)).spawn().map_err(msg)?;
+    Ok(())
+}
+
+/// Explorer does not understand `\\?\` paths.
+fn dunce(p: &std::path::Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    PathBuf::from(s.strip_prefix(r"\\?\").unwrap_or(&s))
+}
+
 /// Live ticks exist only while there is a window to show them.
 fn spawn_ticker(app: AppHandle) {
     static ON: AtomicBool = AtomicBool::new(false);
@@ -279,7 +296,8 @@ fn main() {
             remove,
             set_url,
             set_settings,
-            open_item
+            open_item,
+            open_extension
         ])
         .setup(move |app| {
             let h = app.handle().clone();
@@ -351,6 +369,9 @@ fn main() {
 
             register(&h);
             tauri::async_runtime::spawn(bridge::serve(h.clone()));
+            if std::env::var_os("CAPYLOAD_DATA").is_none() {
+                tauri::async_runtime::spawn(update::watch(h.clone()));
+            }
             m.tick();
             let clock = m.clone();
             tauri::async_runtime::spawn(async move {

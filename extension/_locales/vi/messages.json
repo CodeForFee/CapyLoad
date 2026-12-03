@@ -1,4 +1,7 @@
 {
+  "update": { "message": "Cập nhật lên {0}" },
+  "updating": { "message": "Đang cập nhật, ứng dụng sẽ mở lại…" },
+  "updateFailed": { "message": "Chưa cập nhật được" },
   "oldApp": { "message": "Cập nhật ứng dụng CapyLoad lên 0.2.2 để chọn chất lượng." },
   "tagGet": { "message": "Tải video" },
   "tagHide": { "message": "Ẩn trên video này" },

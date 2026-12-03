@@ -102,6 +102,7 @@ const handlers = {
     window.parent !== window && window.parent.postMessage({ capy: 'lang', lang: s.lang }, location.origin);
   },
   open_item: none,
+  open_extension: none,
   'plugin:dialog|open': () => {
     throw SAY[lang].pick;
   },

@@ -1,4 +1,7 @@
 {
+  "update": { "message": "Update to {0}" },
+  "updating": { "message": "Updating, the app will restart…" },
+  "updateFailed": { "message": "Could not update" },
   "oldApp": { "message": "Update the CapyLoad app to 0.2.2 to choose a quality." },
   "tagGet": { "message": "Download" },
   "tagHide": { "message": "Hide on this video" },

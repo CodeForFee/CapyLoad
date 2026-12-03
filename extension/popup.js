@@ -7,7 +7,7 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStar
 const save = (o) => chrome.storage.local.set(o);
 const NS = 'http://www.w3.org/2000/svg';
 
-let o, tab, host = '', connected = null;
+let o, tab, host = '', connected = null, newer = null;
 
 function icon(id, cls) {
   const s = document.createElementNS(NS, 'svg'), u = document.createElementNS(NS, 'use');
@@ -31,6 +31,7 @@ function speak() {
   $('siteName').textContent = host ? tr('onSite').replace('{0}', host) : tr('noSite');
   $('title').textContent = document.body.classList.contains('set') ? tr('settings') : 'CapyLoad';
   status();
+  offerUpdate();
   drawHosts();
 }
 
@@ -44,8 +45,16 @@ function status() {
 async function connect() {
   connected = null;
   status();
-  connected = (await ask({ cmd: 'ping' }))?.ok === true;
+  const r = await ask({ cmd: 'ping' });
+  connected = r?.ok === true;
+  newer = r?.update ?? null;
   status();
+  offerUpdate();
+}
+
+function offerUpdate() {
+  $('up').hidden = !newer;
+  if (newer) $('up').querySelector('span').textContent = tr('update').replace('{0}', newer);
 }
 
 /** Busy, then a tick or a shake; the server side decides. */
@@ -193,6 +202,11 @@ function dimSite() {
   $('page').onclick = async () => {
     const b = $('page'), ok = await act(b, async () => media({ url: await playing(), kind: 'site', name: null }));
     b.querySelector('span').textContent = tr(ok ? 'sent' : 'getPage');
+  };
+  // The app downloads, checks the signature, installs and starts again; this extension follows by itself.
+  $('up').onclick = async () => {
+    const ok = await act($('up'), () => ask({ cmd: 'update' }));
+    $('up').querySelector('span').textContent = tr(ok ? 'updating' : 'updateFailed');
   };
   $('all').onclick = async () => {
     if (!(await act($('all'), () => ask({ cmd: 'all', tabId: tab.id })))) label($('all'), tr('noLinks'));

@@ -48,7 +48,7 @@ function facebookRows(video, tracks, name) {
   return rows;
 }
 
-const facebookSeen = new Map(); // post -> the reading, so pointing and pressing share one
+var facebookSeen = new Map(); // post -> the reading, so pointing and pressing share one
 function facebookVideo(page) {
   let u;
   try {

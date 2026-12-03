@@ -64,6 +64,7 @@
         <label><span>{t('sClip')}</span><input class="switch" type="checkbox" bind:checked={s.clipboard} /></label>
       </div>
       <div class="group">
+        <div><span>{t('sExt')}</span><button type="button" title={t('sExtHint')} onclick={() => run('open_extension')}>{t('sExtOpen')}</button></div>
         <div><span>CapyLoad {app.version}</span><span class="dim">{status}</span><button type="button" disabled={checking} onclick={check}>{t('uCheck')}</button></div>
       </div>
       </div>

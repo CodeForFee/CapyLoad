@@ -5,7 +5,37 @@ const DEFAULTS = { on: true, tag: true, minKB: 512, skipExt: 'crx torrent', skip
 const KEEP = new Set(['cookie', 'referer', 'user-agent', 'authorization', 'origin', 'accept-language']);
 
 const options = async () => ({ ...DEFAULTS, ...(await chrome.storage.local.get(Object.keys(DEFAULTS))) });
-const send = (msg) => chrome.runtime.sendNativeMessage(HOST, msg);
+let newer = null; // a newer version the app has found
+const send = async (msg) => {
+  const r = await chrome.runtime.sendNativeMessage(HOST, msg);
+  // The app and this extension are updated together: another version there means newer files here.
+  if (r?.version && r.version !== chrome.runtime.getManifest().version) renew();
+  if (r?.ok && (r.update ?? null) !== newer) {
+    newer = r.update ?? null;
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+    if (tab) count(tab.id);
+  }
+  return r;
+};
+
+/** Loaded from a folder, the browser keeps the old files until told otherwise. */
+let renewing = false;
+async function renew() {
+  if (renewing) return;
+  renewing = true;
+  const disk = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' }).then((r) => r.json(), () => null);
+  // Only for files that really changed, or this would go round in circles.
+  if (disk?.version && disk.version !== chrome.runtime.getManifest().version) setTimeout(() => chrome.runtime.reload(), 1500);
+  else renewing = false;
+}
+chrome.runtime.onStartup.addListener(renew);
+// Pages opened earlier get the new bar without being reloaded.
+chrome.runtime.onInstalled.addListener(async () => {
+  for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) {
+    if (t.discarded || t.incognito) continue;
+    chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ['facebook.js', 'tag.js'] }).catch(() => {});
+  }
+});
 const isHttp = (u) => /^https?:/i.test(u ?? '');
 const hostOf = (u) => {
   try { return new URL(u).hostname; } catch { return ''; }
@@ -75,7 +105,7 @@ async function caught() {
 async function count(tabId) {
   const key = `tab${tabId}`;
   const n = ((await chrome.storage.session.get(key))[key] ?? []).filter(plan).length;
-  chrome.action.setBadgeText({ tabId, text: n ? String(n) : '' }).catch(() => {});
+  chrome.action.setBadgeText({ tabId, text: newer ? '↑' : n ? String(n) : '' }).catch(() => {});
 }
 
 // ---- Media on the page.
@@ -210,7 +240,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         ? offer(sender, m)
       : m.cmd === 'tag' && sender.tab
         ? tagConfig(sender.tab)
-      : m.cmd === 'ping' || m.cmd === 'show'
+      : m.cmd === 'ping' || m.cmd === 'show' || (m.cmd === 'update' && !sender.tab)
         ? send({ cmd: m.cmd })
         : m.cmd === 'all'
           ? grab(m.tabId)

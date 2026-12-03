@@ -70,11 +70,12 @@ CapyLoad chia file thành nhiều phần, tải cùng lúc qua nhiều kết n�
 
 ### Tiện ích trình duyệt
 
-1. Tải `CapyLoad-extension-x.y.z.zip` ở cùng bản phát hành, giải nén vào một thư mục cố định.
+1. Trong CapyLoad, vào **Cài đặt**, bấm **Mở thư mục** ở dòng tiện ích.
 2. Mở `chrome://extensions` hoặc `edge://extensions`, bật **Chế độ dành cho nhà phát triển**.
 3. Chọn **Tải tiện ích đã giải nén** rồi chọn thư mục đó.
 
-Khi cập nhật ứng dụng, hãy cập nhật cả tiện ích: hai phần được phát hành cùng nhau.
+Chỉ làm một lần. Khi ứng dụng cập nhật, từ cửa sổ hay từ nút trong tiện ích, tiện ích tự nạp bản mới.
+Bản phát hành vẫn có tiện ích dạng zip, nhưng bản nạp từ zip không tự cập nhật.
 
 ## Hiệu năng
 

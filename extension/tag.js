@@ -1,6 +1,9 @@
 // A small bar in the top left corner of the video being watched: press it, choose a file, done.
 // Lives in a closed shadow root in the top layer, so the page's styles and scripts cannot reach it.
 (() => {
+  // Put in again after an update: one living copy per page.
+  if (globalThis.capyAlive?.()) return;
+  globalThis.capyAlive = () => !!chrome.runtime?.id;
   const MIN_W = 220, MIN_H = 130, GAP = 10;
   const POST = /\/(reel|reels|videos|video|status|shorts|p|clip|clips|embed)\/[\w.-]+|\/watch\/?\?(.*&)?v=/;
   const gone = new WeakMap(); // video -> the address it was hidden with

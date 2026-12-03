@@ -70,11 +70,12 @@ CapyLoad splits a file into parts, fetches them over many connections at once, a
 
 ### Browser extension
 
-1. Download `CapyLoad-extension-x.y.z.zip` from the same release and extract it to a folder you will keep.
+1. In CapyLoad, open **Settings** and press **Open folder** next to the extension.
 2. Open `chrome://extensions` or `edge://extensions` and turn on **Developer mode**.
 3. Choose **Load unpacked** and select that folder.
 
-After updating the app, update the extension as well: the two are released together.
+This is done once. When the app is updated, from its window or from the extension's own button, the extension renews itself.
+The release also has the extension as a zip file; a copy loaded from there does not update by itself.
 
 ## Performance
 
