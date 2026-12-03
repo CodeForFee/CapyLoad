@@ -98,6 +98,53 @@ code { font: 500 .86em ui-monospace, 'Cascadia Mono', Consolas, monospace; backg
 .pic .m { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 15px; }
 .pic .under { text-decoration: underline; text-decoration-color: var(--amber); text-decoration-thickness: 2px; text-underline-offset: 4px; font-weight: 700; }
 
+/* Each picture plays what its steps say, only while it is on screen. Without motion it shows the end of the story. */
+.pic .cur { fill: var(--ink); stroke: var(--paper); stroke-width: 1.6; opacity: 0; }
+.pic .bits circle { fill: var(--amber); stroke: none; opacity: 0; }
+.pic .link { opacity: 0; }
+.pic .ring { stroke-dasharray: var(--p, .72) 1; }
+.pic .press, .pic .land { transform-box: fill-box; transform-origin: center; }
+.dl { width: 19px; height: 19px; flex: none; align-self: center; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.dl .t { stroke-dasharray: 1; stroke-dashoffset: 1; }
+.get.ok .dl path { opacity: 0; }
+.get.ok .dl .t { opacity: 1; stroke-dashoffset: 0; transition: stroke-dashoffset .35s ease-out; }
+@media (prefers-reduced-motion: no-preference) {
+  .get:hover .dl .a { animation: drop 1s ease-in-out infinite; }
+  .get.busy .dl .a { animation: fall .6s ease-in infinite; }
+  .card { animation: rise .6s ease-out both; } .card + .card { animation-delay: .12s; }
+  .go :is(.cur, .press, .draw, .head, .win2, .land, .bits circle, .type, .on, .knob, .added, .hint, .link) { animation: 6s ease-in-out infinite both; }
+  .go .draw { stroke-dasharray: 1; }
+  .p1.go .cur { animation-name: p1-cur; } .p1.go .draw { animation-name: p1-draw; } .p1.go .head { animation-name: p1-head; } .p1.go .win2 { animation-name: p1-win; } .p1.go .press { animation-name: p1-press; }
+  .p2.go .cur { animation-name: p2-cur; } .p2.go .press { animation-name: p2-press; }
+  .p3.go .draw { animation-name: p3-draw; } .p3.go .head { animation-name: p3-head; } .p3.go .land { animation-name: p3-land; } .p3.go .bits circle { animation-name: p3-bit; } .p3.go .bits circle:nth-child(2) { animation-delay: .25s; } .p3.go .bits circle:nth-child(3) { animation-delay: .5s; }
+  .p4.go .type { animation-name: p4-type; animation-timing-function: steps(19); } .p4.go .on { animation-name: p4-on; } .p4.go .knob { animation-name: p4-knob; } .p4.go .press { animation-name: p4-press; } .p4.go .added { animation-name: p4-add; } .p4.go .cur { animation-name: p4-cur; }
+  .p5.go .hint { animation-name: p5-hint; } .p5.go .link { animation-name: p5-link; } .p5.go .press { animation-name: p5-press; } .p5.go .draw { animation-name: p5-draw; }
+}
+@keyframes drop { 50% { transform: translateY(2.5px); } }
+@keyframes fall { from { transform: translateY(-5px); opacity: 0; } 60% { opacity: 1; } to { transform: translateY(3px); opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+@keyframes p1-cur { 0%, 4% { opacity: 0; transform: translate(210px, 175px); } 10% { opacity: 1; } 18%, 28% { transform: translate(112px, 128px); } 23% { transform: translate(112px, 131px); } 58%, 100% { opacity: 1; transform: translate(276px, 252px); } 94% { opacity: 1; } }
+@keyframes p1-draw { 0%, 24% { stroke-dashoffset: 1; } 40%, 100% { stroke-dashoffset: 0; } }
+@keyframes p1-head { 0%, 38% { opacity: 0; } 41%, 100% { opacity: 1; } }
+@keyframes p3-head { 0%, 23% { opacity: 0; } 26%, 100% { opacity: 1; } }
+@keyframes p1-win { 0%, 34% { opacity: 0; transform: translateY(14px); } 46%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes p1-press { 0%, 62%, 74%, 100% { transform: none; } 67% { transform: scale(.93); } }
+@keyframes p2-cur { 0%, 8% { opacity: 0; transform: translate(180px, 60px); } 16% { opacity: 1; } 42%, 88% { opacity: 1; transform: translate(400px, 160px); } 100% { opacity: 0; transform: translate(400px, 160px); } }
+@keyframes p2-press { 0%, 46%, 60%, 100% { transform: none; } 52% { transform: scale(.93); } }
+@keyframes p3-draw { 0%, 6% { stroke-dashoffset: 1; } 26%, 100% { stroke-dashoffset: 0; } }
+@keyframes p3-bit { 0%, 18% { opacity: 0; transform: none; } 24% { opacity: 1; } 46% { opacity: 1; transform: translateX(92px); } 52%, 100% { opacity: 0; transform: translateX(116px); } }
+@keyframes p3-land { 0%, 46% { opacity: 0; transform: scale(.4); } 56% { opacity: 1; transform: scale(1.14); } 62%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes p4-type { 0%, 4% { clip-path: inset(0 100% 0 0); } 24%, 100% { clip-path: inset(0); } }
+@keyframes p4-on { 0%, 38% { opacity: 0; } 43%, 100% { opacity: 1; } }
+@keyframes p4-knob { 0%, 37% { transform: translateX(-24px); } 43%, 100% { transform: none; } }
+@keyframes p4-press { 0%, 56%, 68%, 100% { transform: none; } 61% { transform: scale(.95); } }
+@keyframes p4-add { 0%, 66% { opacity: 0; transform: translateY(12px); } 76%, 96% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes p4-cur { 0%, 20% { opacity: 0; transform: translate(330px, 150px); } 26% { opacity: 1; } 36%, 44% { transform: translate(430px, 104px); } 56%, 88% { opacity: 1; transform: translate(190px, 162px); } 100% { opacity: 0; transform: translate(190px, 162px); } }
+@keyframes p5-hint { 0%, 8% { opacity: 1; } 12%, 92% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes p5-link { 0%, 10% { opacity: 0; clip-path: inset(0 100% 0 0); } 12% { opacity: 1; clip-path: inset(0 100% 0 0); } 24%, 90% { opacity: 1; clip-path: inset(0); } 96%, 100% { opacity: 0; } }
+@keyframes p5-press { 0%, 26%, 36%, 100% { transform: none; } 31% { transform: scale(.84); } }
+@keyframes p5-draw { 0%, 70% { stroke-dashoffset: 1; } 80%, 100% { stroke-dashoffset: 0; } }
+
 .help { margin: 36px 0 0; border-top: 1.5px solid var(--ink); }
 .help > div { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 8px 64px; padding: 24px 0 26px; border-bottom: 1px solid var(--line); }
 .help dt { font-weight: 700; font-size: clamp(20px, 2vw, 25px); line-height: 1.2; letter-spacing: -.02em; }
@@ -113,7 +160,7 @@ footer { margin-top: 110px; padding-bottom: 36px; display: flex; flex-wrap: wrap
   .card { padding: 22px; }
   footer { margin-top: 80px; }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } .get:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; animation: none !important; } .get:hover { transform: none; } }
 </style>
 </head>
 <body>
@@ -137,13 +184,13 @@ footer { margin-top: 110px; padding-bottom: 36px; display: flex; flex-wrap: wrap
         <article class="card main">
           <h2 data-en="The app for Windows">Ứng dụng cho Windows</h2>
           <p data-en="Windows 10 or 11, 64-bit. Free, no account. The extension comes inside it.">Windows 10 hoặc 11, 64-bit. Miễn phí, không cần tài khoản. Đã kèm sẵn tiện ích.</p>
-          <a class="get" id="get-app" href="https://github.com/CodeForFee/CapyLoad/releases/download/v0.2.7/CapyLoad_0.2.7_x64-setup.exe"><span data-en="Download the app">Tải ứng dụng</span> <small data-size="app">58 MB</small></a>
+          <a class="get" id="get-app" href="https://github.com/CodeForFee/CapyLoad/releases/download/v0.2.7/CapyLoad_0.2.7_x64-setup.exe"><svg class="dl" viewBox="0 0 16 16" aria-hidden="true"><path class="a" d="M8 2.5v8M4.5 7.2 8 10.7l3.5-3.5"/><path d="M3 13.5h10"/><path class="t" pathLength="1" d="m3.8 8.3 2.8 2.8 5.6-6"/></svg><span data-en="Download the app">Tải ứng dụng</span> <small data-size="app">58 MB</small></a>
           <p class="meta"><span data-en="Version">Phiên bản</span> <span data-version>0.2.7</span></p>
         </article>
         <article class="card">
           <h2 data-en="The extension for Chrome and Edge">Tiện ích cho Chrome, Edge</h2>
           <p data-en="Only if you want to keep the folder yourself. The copy inside the app updates along with it; this one does not.">Chỉ cần khi bạn muốn tự giữ thư mục. Bản trong ứng dụng tự cập nhật theo ứng dụng, bản này thì không.</p>
-          <a class="get" id="get-extension" href="files/CapyLoad-extension.zip" download><span data-en="Download the extension">Tải tiện ích</span> <small data-size="extension">38 KB</small></a>
+          <a class="get" id="get-extension" href="files/CapyLoad-extension.zip" download><svg class="dl" viewBox="0 0 16 16" aria-hidden="true"><path class="a" d="M8 2.5v8M4.5 7.2 8 10.7l3.5-3.5"/><path d="M3 13.5h10"/><path class="t" pathLength="1" d="m3.8 8.3 2.8 2.8 5.6-6"/></svg><span data-en="Download the extension">Tải tiện ích</span> <small data-size="extension">38 KB</small></a>
           <p class="meta">zip, <span data-en="version">phiên bản</span> <span data-version>0.2.7</span></p>
         </article>
       </div>
@@ -157,18 +204,19 @@ footer { margin-top: 110px; padding-bottom: 36px; display: flex; flex-wrap: wrap
           <li data-en="Windows may warn you, because the installer has no code-signing certificate yet. Choose <b>More info</b>, then <b>Run anyway</b>.">Windows có thể cảnh báo vì bộ cài chưa có chứng chỉ ký số. Bấm <b>Thông tin thêm</b>, rồi <b>Vẫn chạy</b>.</li>
           <li data-en="When it is installed, <b>open CapyLoad once</b>. That is what lets Chrome and Edge find it.">Cài xong, <b>mở CapyLoad lên một lần</b>. Nhờ vậy Chrome và Edge mới tìm thấy nó.</li>
         </ol>
-        <svg class="pic" viewBox="0 0 480 300" aria-hidden="true">
+        <svg class="pic p1" viewBox="0 0 480 300" aria-hidden="true">
           <rect x="2" y="2" width="300" height="200" rx="14" class="soft"/>
           <text x="24" y="42" class="b" data-en="Windows protected your PC">Windows đã bảo vệ PC</text>
           <rect x="24" y="64" width="240" height="9" rx="4.5" class="fill"/><rect x="24" y="84" width="180" height="9" rx="4.5" class="fill"/>
           <text x="24" y="132" class="under" data-en="More info">Thông tin thêm</text>
-          <path class="arrow" d="M84 150c0 62 26 96 80 102M153 243l12 9-11 10"/>
-          <rect x="178" y="98" width="300" height="200" rx="14" style="fill:var(--paper)"/>
+          <path class="arrow draw" pathLength="1" d="M84 150c0 62 26 96 80 102"/><path class="arrow head" d="M153 243l12 9-11 10"/>
+          <g class="win2"><rect x="178" y="98" width="300" height="200" rx="14" style="fill:var(--paper)"/>
           <text x="200" y="138" class="b" data-en="Windows protected your PC">Windows đã bảo vệ PC</text>
           <text x="200" y="170" class="m">CapyLoad_…setup.exe</text>
           <rect x="200" y="188" width="200" height="9" rx="4.5" class="fill"/>
-          <rect x="200" y="232" width="122" height="42" rx="9" class="hit"/><text x="261" y="259" text-anchor="middle" class="o" data-en="Run anyway">Vẫn chạy</text>
-          <rect x="334" y="232" width="122" height="42" rx="9" class="soft"/><text x="395" y="259" text-anchor="middle" data-en="Don’t run">Không chạy</text>
+          <rect x="200" y="232" width="122" height="42" rx="9" class="hit press"/><text x="261" y="259" text-anchor="middle" class="o" data-en="Run anyway">Vẫn chạy</text>
+          <rect x="334" y="232" width="122" height="42" rx="9" class="soft"/><text x="395" y="259" text-anchor="middle" data-en="Don’t run">Không chạy</text></g>
+          <path class="cur" d="M0 0v19l5-4.6 3.3 7.4 3.2-1.4-3.3-7.2h6.8Z"/>
         </svg>
       </div>
     </section>
@@ -185,14 +233,15 @@ footer { margin-top: 110px; padding-bottom: 36px; display: flex; flex-wrap: wrap
           </ol>
           <p class="dim" data-en="This copy updates with the app, so you only do it once.">Bản này tự cập nhật cùng ứng dụng, nên chỉ làm một lần.</p>
         </div>
-        <svg class="pic" viewBox="0 0 480 210" aria-hidden="true">
+        <svg class="pic p2" viewBox="0 0 480 210" aria-hidden="true">
           <rect x="2" y="2" width="476" height="206" rx="16"/>
           <text x="26" y="42" class="b" data-en="Settings">Cài đặt</text>
           <line x1="2" y1="62" x2="478" y2="62" class="soft"/>
           <rect x="26" y="84" width="150" height="10" rx="5" class="fill"/><rect x="408" y="78" width="46" height="24" rx="12" class="fill"/>
           <line x1="26" y1="120" x2="454" y2="120" class="soft"/>
           <text x="26" y="164" data-en="Chrome and Edge extension">Tiện ích Chrome, Edge</text>
-          <rect x="318" y="138" width="136" height="42" rx="9" class="hit"/><text x="386" y="165" text-anchor="middle" class="o" data-en="Open folder">Mở thư mục</text>
+          <g class="press"><rect x="318" y="138" width="136" height="42" rx="9" class="hit"/><text x="386" y="165" text-anchor="middle" class="o" data-en="Open folder">Mở thư mục</text></g>
+          <path class="cur" d="M0 0v19l5-4.6 3.3 7.4 3.2-1.4-3.3-7.2h6.8Z"/>
         </svg>
       </div>
       <div class="row">
@@ -203,11 +252,11 @@ footer { margin-top: 110px; padding-bottom: 36px; display: flex; flex-wrap: wrap
             <li data-en="For a new version, download the zip again, replace everything in that same folder, then press the reload arrow on the CapyLoad card in the extensions page.">Có bản mới thì tải lại zip, chép đè vào đúng thư mục đó, rồi bấm mũi tên nạp lại ở ô CapyLoad trong trang tiện ích.</li>
           </ol>
         </div>
-        <svg class="pic" viewBox="0 0 480 170" aria-hidden="true">
+        <svg class="pic p3" viewBox="0 0 480 170" aria-hidden="true">
           <path d="M40 20h52l26 26v84a10 10 0 0 1-10 10H40a10 10 0 0 1-10-10V30a10 10 0 0 1 10-10ZM92 20v26h26"/><text x="74" y="104" text-anchor="middle" class="m">.zip</text>
-          <path class="arrow" d="M146 84h92M228 74l12 10-12 10"/>
+          <path class="arrow draw" pathLength="1" d="M146 84h92"/><path class="arrow head" d="M228 74l12 10-12 10"/><g class="bits"><circle cx="146" cy="84" r="5"/><circle cx="146" cy="84" r="5"/><circle cx="146" cy="84" r="5"/></g>
           <path d="M276 40a9 9 0 0 1 9-9h44l16 18h92a9 9 0 0 1 9 9v75a9 9 0 0 1-9 9H285a9 9 0 0 1-9-9Z"/>
-          <image href="icon.png" x="339" y="70" width="46" height="46"/>
+          <image class="land" href="icon.png" x="339" y="70" width="46" height="46"/>
         </svg>
       </div>
       <div class="row">
@@ -220,19 +269,20 @@ footer { margin-top: 110px; padding-bottom: 36px; display: flex; flex-wrap: wrap
             <li data-en="Press the puzzle piece next to the address bar and pin CapyLoad.">Bấm hình mảnh ghép cạnh thanh địa chỉ rồi ghim CapyLoad.</li>
           </ol>
         </div>
-        <svg class="pic" viewBox="0 0 480 330" aria-hidden="true">
+        <svg class="pic p4" viewBox="0 0 480 330" aria-hidden="true">
           <rect x="2" y="2" width="476" height="326" rx="16"/>
-          <rect x="22" y="18" width="342" height="34" rx="17" class="fill"/><text x="42" y="41" class="m">chrome://extensions</text>
+          <rect x="22" y="18" width="342" height="34" rx="17" class="fill"/><text x="42" y="41" class="m type">chrome://extensions</text>
           <path d="M390 30h8a6 6 0 1 1 12 0h8v9a6 6 0 1 1 0 12v5h-28Z" style="transform:translate(0,-6px)"/>
           <path class="arrow" d="M442 30l10 10M452 24l6 6-9 9-6-6ZM444 38l-8 8"/>
           <line x1="2" y1="68" x2="478" y2="68" class="soft"/>
           <text x="384" y="108" text-anchor="end" data-en="Developer mode">Chế độ dành cho nhà phát triển</text>
-          <rect x="402" y="89" width="52" height="28" rx="14" class="hit"/><circle cx="440" cy="103" r="9" style="fill:var(--paper);stroke:none"/>
-          <rect x="26" y="136" width="238" height="44" rx="9" class="hit"/><text x="145" y="164" text-anchor="middle" class="o" data-en="Load unpacked">Tải tiện ích đã giải nén</text>
-          <rect x="26" y="206" width="260" height="96" rx="12" class="soft"/>
+          <rect x="402" y="89" width="52" height="28" rx="14" class="fill"/><rect x="402" y="89" width="52" height="28" rx="14" class="hit on"/><circle class="knob" cx="440" cy="103" r="9" style="fill:var(--paper);stroke:none"/>
+          <g class="press"><rect x="26" y="136" width="238" height="44" rx="9" class="hit"/><text x="145" y="164" text-anchor="middle" class="o" data-en="Load unpacked">Tải tiện ích đã giải nén</text></g>
+          <g class="added"><rect x="26" y="206" width="260" height="96" rx="12" class="soft"/>
           <image href="icon.png" x="42" y="224" width="44" height="44"/>
           <text x="100" y="243" class="b">CapyLoad</text><rect x="100" y="256" width="120" height="9" rx="4.5" class="fill"/>
-          <rect x="226" y="270" width="40" height="20" rx="10" class="hit"/><circle cx="255" cy="280" r="6.5" style="fill:var(--paper);stroke:none"/>
+          <rect x="226" y="270" width="40" height="20" rx="10" class="hit"/><circle cx="255" cy="280" r="6.5" style="fill:var(--paper);stroke:none"/></g>
+          <path class="cur" d="M0 0v19l5-4.6 3.3 7.4 3.2-1.4-3.3-7.2h6.8Z"/>
         </svg>
       </div>
     </section>
@@ -245,17 +295,17 @@ footer { margin-top: 110px; padding-bottom: 36px; display: flex; flex-wrap: wrap
           <li data-en="With the extension, just download as usual in the browser: files from 512 KB up go to CapyLoad. Right-clicking a link works too.">Có tiện ích thì cứ tải như thường trong trình duyệt: tệp từ 512 KB trở lên sẽ sang CapyLoad. Bấm chuột phải vào link cũng được.</li>
           <li data-en="On a video, point at it, press <b>Download</b> and choose a quality.">Gặp video thì rê chuột lên, bấm <b>Tải video</b> rồi chọn chất lượng.</li>
         </ol>
-        <svg class="pic" viewBox="0 0 480 290" aria-hidden="true">
+        <svg class="pic p5" viewBox="0 0 480 290" aria-hidden="true">
           <rect x="2" y="2" width="476" height="286" rx="16"/>
           <image href="icon.png" x="22" y="16" width="28" height="28"/><text x="60" y="36" class="b">CapyLoad</text>
           <line x1="2" y1="58" x2="478" y2="58" class="soft"/>
-          <circle cx="50" cy="106" r="17" class="soft"/><path class="arrow" d="M50 89a17 17 0 1 1-16 23"/>
-          <rect x="86" y="92" width="200" height="10" rx="5" class="fill"/><rect x="86" y="114" width="110" height="8" rx="4" class="fill"/><text x="454" y="112" text-anchor="end" class="b">72%</text>
+          <circle cx="50" cy="106" r="17" class="soft"/><path class="arrow ring" pathLength="1" d="M50 89a17 17 0 1 1-.01 0"/>
+          <rect x="86" y="92" width="200" height="10" rx="5" class="fill"/><rect x="86" y="114" width="110" height="8" rx="4" class="fill"/><text x="454" y="112" text-anchor="end" class="b pct">72%</text>
           <line x1="26" y1="144" x2="454" y2="144" class="soft"/>
-          <circle cx="50" cy="178" r="17" class="soft"/><path class="arrow" d="M43 178l5 6 9-11"/>
+          <circle cx="50" cy="178" r="17" class="soft"/><path class="arrow draw" pathLength="1" d="M43 178l5 6 9-11"/>
           <rect x="86" y="165" width="160" height="10" rx="5" class="fill"/><rect x="86" y="186" width="84" height="8" rx="4" class="fill"/>
           <rect x="60" y="226" width="360" height="44" rx="22" style="fill:var(--paper);stroke:var(--amber);stroke-width:2.6"/>
-          <text x="84" y="254" class="d" data-en="Paste a link to download">Dán link để tải</text><circle cx="396" cy="248" r="15" class="hit"/><path d="M396 241v13M391 249l5 5 5-5" style="stroke:var(--paper)"/>
+          <text x="84" y="254" class="d hint" data-en="Paste a link to download">Dán link để tải</text><text x="84" y="254" class="m link">https://…/phim.mp4</text><g class="press"><circle cx="396" cy="248" r="15" class="hit"/><path d="M396 241v13M391 249l5 5 5-5" style="stroke:var(--paper)"/></g>
         </svg>
       </div>
     </section>
@@ -265,7 +315,7 @@ footer { margin-top: 110px; padding-bottom: 36px; display: flex; flex-wrap: wrap
       <dl class="help">
         <div><dt data-en="The extension says “CapyLoad not found”">Tiện ích báo “Chưa thấy CapyLoad”</dt><dd data-en="Open the CapyLoad window once, then press <b>Try again</b> in the extension. Do the same after reinstalling the app.">Mở cửa sổ CapyLoad lên một lần, rồi bấm <b>Thử lại</b> trong tiện ích. Cài lại ứng dụng thì cũng làm như vậy.</dd></div>
         <div><dt data-en="The extension is gone or greyed out">Tiện ích biến mất hoặc bị mờ</dt><dd data-en="Check that Developer mode is still on, and that the folder you loaded is still where it was. If it moved, load it again.">Xem chế độ dành cho nhà phát triển còn bật không, và thư mục đã nạp còn nằm chỗ cũ không. Đã dời đi thì nạp lại.</dd></div>
-        <div><dt data-en="No bar on a video">Không thấy thanh tải trên video</dt><dd data-en="Reload the page. Then open the extension and check that <b>Bar on videos</b> is on. Video protected by DRM cannot be downloaded.">Tải lại trang. Rồi mở tiện ích, xem <b>Thanh tải trên video</b> có đang bật không. Video có DRM thì không tải được.</dd></div>
+        <div><dt data-en="No bar on a video">Không thấy thanh tải trên video</dt><dd data-en="Reload the page. Then open the extension and check in its settings that <b>Show the download button on videos</b> is on. Video protected by DRM cannot be downloaded.">Tải lại trang. Rồi mở tiện ích, vào cài đặt của nó, xem <b>Hiện nút tải trên video</b> có đang bật không. Video có DRM thì không tải được.</dd></div>
         <div><dt data-en="The browser still downloads by itself">Trình duyệt vẫn tự tải</dt><dd data-en="Small files, sites you switched off, private windows and forms that send data stay with the browser. If CapyLoad does not answer, the browser finishes the job, so nothing is lost.">Tệp nhỏ, trang bạn đã tắt, cửa sổ ẩn danh và trang gửi biểu mẫu vẫn do trình duyệt lo. Nếu CapyLoad không trả lời, trình duyệt sẽ tải tiếp nên không mất gì.</dd></div>
         <div><dt data-en="Another browser">Trình duyệt khác</dt><dd data-en="The extension supports Chrome and Edge. In any other browser, copy the link and paste it into CapyLoad.">Tiện ích hỗ trợ Chrome và Edge. Với trình duyệt khác, sao chép link rồi dán vào CapyLoad.</dd></div>
       </dl>
@@ -293,6 +343,40 @@ function speak(l) {
 }
 document.getElementById('lang').onclick = () => { speak(lang === 'vi' ? 'en' : 'vi'); store('lang', lang); };
 speak(lang);
+
+// ---- the pictures play while they are on screen; the last one counts its own percentage
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const last = document.querySelector('.p5'), pct = last.querySelector('.pct'), arc = last.querySelector('.ring');
+let from = 0;
+function count(now) {
+  if (!last.classList.contains('go') || still.matches) {
+    from = 0;
+    pct.textContent = '72%';
+    arc.style.removeProperty('--p');
+    return;
+  }
+  from ||= now;
+  // In step with the six seconds of the styles: starts when the link was sent.
+  const k = Math.min(1, Math.max(0, (((now - from) % 6000) / 6000 - 0.34) / 0.4));
+  pct.textContent = `${Math.round(k * 100)}%`;
+  arc.style.setProperty('--p', k);
+  requestAnimationFrame(count);
+}
+const watch = new IntersectionObserver((list) => {
+  for (const { target, isIntersecting } of list) {
+    const was = target.classList.contains('go');
+    target.classList.toggle('go', isIntersecting);
+    if (target === last && isIntersecting && !was) requestAnimationFrame(count);
+  }
+}, { threshold: 0.35 });
+for (const p of document.querySelectorAll('.pic')) watch.observe(p);
+// A download gives no sign of its own on the page: the button does, for a moment.
+for (const a of document.querySelectorAll('a.get')) a.addEventListener('click', () => {
+  a.classList.remove('ok');
+  a.classList.add('busy');
+  setTimeout(() => { a.classList.remove('busy'); a.classList.add('ok'); }, 1800);
+  setTimeout(() => a.classList.remove('ok'), 5000);
+});
 
 // ---- light, dark or the system's: shared by the pages, and by any other tab that is open
 function wear(t) {

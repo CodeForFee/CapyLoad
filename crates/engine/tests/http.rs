@@ -115,10 +115,15 @@ async fn pause_and_resume_does_not_refetch() {
     assert_eq!(d.files(), ["f.bin.capy", "f.bin.capy.json"]);
     let kept = stats.done.load(SeqCst);
     assert_eq!(kept, stats.received.load(SeqCst), "pausing must keep everything received");
+    // What the segment picture shows between two attempts is exactly what is missing on disk.
+    let gaps = |s: &Stats| s.active.lock().unwrap().iter().map(|(p, e)| e - p).sum::<u64>();
+    assert_eq!(gaps(&stats), 32 * MB - kept);
+    assert!(stats.active.lock().unwrap().len() > 1, "scattered pieces");
     st.opts.lock().unwrap().remove("rate");
     let stats = Arc::new(Stats::default());
     let p = http::download(&http::Request::new(&url, &d.0), &stats, &CancellationToken::new()).await.unwrap();
     check(&p, 32 * MB);
+    assert_eq!(gaps(&stats), 0);
     assert_eq!(stats.received.load(SeqCst), 32 * MB - kept);
     assert_eq!(d.files(), ["f.bin"]);
 }

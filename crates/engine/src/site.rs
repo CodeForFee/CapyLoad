@@ -510,6 +510,9 @@ async fn fetch(
     };
     let parts = tokio::select! { r = work => r?, _ = total => unreachable!("never ends") };
     let files: Vec<PathBuf> = std::iter::once(parts.0).chain(parts.1).collect();
+    // Everything has arrived; the last look may have been a moment earlier.
+    st.active.lock().unwrap().clear();
+    st.done.store(st.total.load(Relaxed), Relaxed);
     let mut fin = filename::unique(target);
     if files.len() == 1 {
         std::fs::rename(&files[0], &fin)?;
@@ -567,6 +570,20 @@ fn finish(fin: &Path, url: &str, st: &Stats) -> Result<(), Error> {
     Ok(())
 }
 
+/// Unfinished ranges of several files, as if they lay one after the other: `(total, done, unfinished)` each.
+fn chained(files: &[(u64, u64, Vec<(u64, u64)>)]) -> Vec<(u64, u64)> {
+    let (mut at, mut out) = (0, Vec::new());
+    for (total, done, active) in files {
+        if !active.is_empty() {
+            out.extend(active.iter().map(|(p, e)| (at + p, at + e)));
+        } else if done < total {
+            out.push((at + done, at + total));
+        }
+        at += total;
+    }
+    out
+}
+
 async fn sum_into(st: &Stats, jobs: &[(Request, Arc<Stats>)]) {
     loop {
         let sum = |f: fn(&Stats) -> u64| jobs.iter().map(|j| f(&j.1)).sum::<u64>();
@@ -575,6 +592,8 @@ async fn sum_into(st: &Stats, jobs: &[(Request, Arc<Stats>)]) {
         st.received.store(sum(|s| s.received.load(Relaxed)), Relaxed);
         st.conns.store(sum(|s| s.conns.load(Relaxed) as u64) as u32, Relaxed);
         st.resumable.store(true, Relaxed);
+        let files: Vec<_> = jobs.iter().map(|(_, s)| (s.total.load(Relaxed), s.done.load(Relaxed), s.active.lock().unwrap().clone())).collect();
+        *st.active.lock().unwrap() = chained(&files);
         *st.bottleneck.lock().unwrap() = *jobs[0].1.bottleneck.lock().unwrap();
         sleep(Duration::from_millis(200)).await;
     }
@@ -639,6 +658,13 @@ async fn delegate(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn picture_and_sound_lie_one_after_the_other() {
+        assert_eq!(chained(&[(100, 40, vec![(10, 50), (80, 100)]), (30, 5, vec![])]), [(10, 50), (80, 100), (105, 130)]);
+        assert_eq!(chained(&[(100, 100, vec![]), (30, 10, vec![(10, 30)])]), [(110, 130)]);
+        assert!(chained(&[(100, 100, vec![]), (30, 30, vec![])]).is_empty());
+    }
 
     #[test]
     fn parses_yt_dlp_output() {

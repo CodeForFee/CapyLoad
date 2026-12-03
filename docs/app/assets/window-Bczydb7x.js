@@ -1,0 +1,1 @@
+export{c as getCurrentWindow}from"./window-BVQhe4s-.js";

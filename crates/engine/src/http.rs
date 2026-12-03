@@ -533,6 +533,7 @@ async fn single(
     cancel: &CancellationToken,
 ) -> Result<(), Error> {
     let waited = AtomicU64::new(0);
+    st.active.lock().unwrap().clear();
     let mut tries = 0;
     loop {
         let run = async {
@@ -661,6 +662,7 @@ async fn ranged(
         stop: AtomicBool::new(false),
     });
 
+    *st.active.lock().unwrap() = missing.clone();
     let started = Instant::now();
     let mut workers = JoinSet::new();
     // The probe's body already streams from byte 0; use it if that byte is still needed.
@@ -713,7 +715,6 @@ async fn ranged(
         let _ = h.await;
     }
     st.conns.store(0, Relaxed);
-    st.active.lock().unwrap().clear();
     let best = ctx.target.load(Relaxed);
     if started.elapsed() > Duration::from_secs(5) {
         BEST.lock().unwrap().insert(host, best);
@@ -721,6 +722,8 @@ async fn ranged(
     let ctx = Arc::into_inner(ctx).expect("all workers joined");
     let done = tokio::task::block_in_place(|| ctx.disk.close())?;
     st.done.store(done.total(), Relaxed);
+    // Between two attempts the picture stays what is really on disk.
+    *st.active.lock().unwrap() = done.missing(total);
     if done.0 == [(0, total)] || total == 0 {
         return Ok(());
     }

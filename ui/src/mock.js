@@ -118,6 +118,32 @@ mockIPC((cmd, args) => {
   return handlers[cmd]?.(args) ?? null;
 });
 
+/** The engine's own rule: a lane that is done takes half of the longest one left. `done` is exactly what the lanes have. */
+function swim(i, n, bytes) {
+  const left = i.total - i.done;
+  if (!i.lanes || Math.abs(i.lanes.reduce((s, l) => s + l.end - l.pos, 0) - left) > 1) {
+    const w = i.total / n, part = left / i.total;
+    // Uneven, yet together exactly what is left.
+    i.lanes = Array.from({ length: n }, (_, k) => {
+      const d = (k % 2 ? 1 : -1) * Math.min(part, 1 - part) * (0.2 + ((Math.floor(k / 2) * 37) % 50) / 80);
+      return { pos: (k + 1) * w - w * (part + d), end: (k + 1) * w, v: 0.6 + ((k * 29) % 40) / 50 };
+    });
+  }
+  const sum = i.lanes.reduce((s, l) => s + l.v, 0);
+  for (const l of i.lanes) l.pos = Math.min(l.end, l.pos + (bytes * l.v) / sum);
+  i.lanes = i.lanes.filter((l) => l.end - l.pos > 1);
+  while (i.lanes.length && i.lanes.length < n) {
+    const big = i.lanes.reduce((a, l) => (l.end - l.pos > a.end - a.pos ? l : a));
+    if (big.end - big.pos < MB / 2) break;
+    const mid = (big.pos + big.end) / 2;
+    i.lanes.push({ pos: mid, end: big.end, v: 0.6 + Math.random() * 0.8 });
+    big.end = mid;
+  }
+  const now = i.total - i.lanes.reduce((s, l) => s + l.end - l.pos, 0);
+  i.got = (i.got ?? 0) + now - i.done;
+  i.done = now;
+}
+
 setInterval(() => {
   const busy = items.filter((i) => i.status === 'running');
   for (const i of items.filter((i) => i.status === 'queued').slice(0, Math.max(0, (settings.maxParallel || 3) - busy.length))) {
@@ -126,8 +152,8 @@ setInterval(() => {
   }
   const live = [];
   for (const i of items.filter((i) => i.status === 'running')) {
-    i.got = (i.got ?? 0) + (i.rate / 4) * (0.82 + Math.random() * 0.36);
-    i.done = Math.min(i.total, i.done + (i.rate / 4) * (0.82 + Math.random() * 0.36));
+    const n = i.rate > 30 * MB ? 32 : 16;
+    swim(i, n, (i.rate / 4) * (0.82 + Math.random() * 0.36));
     if (i.done >= i.total) {
       Object.assign(i, { status: 'done', finished: now() });
       changed(i);
@@ -135,12 +161,7 @@ setInterval(() => {
       if (demo && i.id === 2) setTimeout(() => items.includes(i) && (Object.assign(i, { status: 'queued', done: 0 }), changed(i)), 9000);
       continue;
     }
-    const n = i.rate > 30 * MB ? 32 : 16, p = i.done / i.total;
-    const active = Array.from({ length: n }, (_, k) => {
-      const s = (k / n) * i.total, w = i.total / n;
-      return [s + w * Math.min(0.97, p * (0.6 + ((k * 37) % 50) / 60)), s + w];
-    });
-    live.push({ id: i.id, total: i.total, done: i.done, received: i.got, conns: n, target: n, resumable: true, bottleneck: i.rate > 30 * MB ? 'network' : 'server', active, name: i.name });
+    live.push({ id: i.id, total: i.total, done: i.done, received: i.got, conns: n, target: n, resumable: true, bottleneck: i.rate > 30 * MB ? 'network' : 'server', active: i.lanes.map((l) => [l.pos, l.end]), name: i.name });
   }
   emit('live', live);
 }, 250);
