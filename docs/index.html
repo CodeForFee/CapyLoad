@@ -31,6 +31,9 @@ try { dress(localStorage.getItem('theme')); } catch { dress(); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) { --paper: #161412; --ink: #f4f0e8; --dim: #a29b8e; --amber: #eba44a; --sun: #f2b04e; --line: rgb(244 240 232 / .16); --sea: #9c5713; --deep: #74400b; color-scheme: dark; } }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
+/* The two pages feel like one: the header stays, the rest fades over. */
+@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
+header { view-transition-name: head; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 18px/1.6 'Bricolage Grotesque', 'Segoe UI', sans-serif; padding-bottom: 150px; -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 1.5px; text-decoration-color: var(--amber); }
 :focus-visible { outline: 3px solid var(--amber); outline-offset: 4px; border-radius: 4px; }
@@ -167,7 +170,7 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
       <button type="button" id="theme"><span class="sr" data-en="Theme:">Giao diện:</span><span data-for="light"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 5.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6ZM8 1.2v1.3M8 13.5v1.3M1.2 8h1.3M13.5 8h1.3M3.2 3.2l.9.9M11.9 11.9l.9.9M12.8 3.2l-.9.9M4.1 11.9l-.9.9"/></svg><span class="sr" data-en="Light">Sáng</span></span><span data-for="dark"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 9.6A6 6 0 0 1 6.4 2.4a6 6 0 1 0 7.2 7.2Z"/></svg><span class="sr" data-en="Dark">Tối</span></span><span data-for="system"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.8h11a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1ZM5.5 13.6h5"/></svg><span class="sr" data-en="System">Hệ thống</span></span></button>
       <button type="button" id="lang" aria-label="Switch to English">EN</button>
     </div>
-    <a href="download.html" target="_blank" rel="noopener" data-en="Download">Tải về</a>
+    <a href="download.html" data-en="Download">Tải về</a>
     <a class="gh" href="https://github.com/CodeForFee/CapyLoad" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span class="sr" data-en="Source code on GitHub">Mã nguồn trên GitHub</span></a>
   </header>
 
@@ -183,7 +186,7 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
       <h1 data-en="Fast downloads <em>without a ripple</em>">Tải nhanh <em>mà vẫn bình thản</em></h1>
       <div class="lead">
         <p data-en="CapyLoad is a free download manager for Windows. It cuts a file up, swims many lanes at once, and puts it back together whole. You go make coffee.">CapyLoad là trình quản lý tải miễn phí cho Windows. Nó cắt file ra, bơi nhiều làn cùng lúc, rồi ghép lại nguyên vẹn. Còn bạn thì đi pha cà phê.</p>
-        <a class="get" href="download.html" target="_blank" rel="noopener" data-en="Get it for Windows <small>free, 58 MB</small>">Tải cho Windows <small>miễn phí, 58 MB</small></a>
+        <a class="get" href="download.html" data-en="Get it for Windows <small>free, 58 MB</small>">Tải cho Windows <small>miễn phí, 58 MB</small></a>
       </div>
       <figure class="shot">
         <div class="frame"><iframe id="app" title="CapyLoad" allow="clipboard-write"></iframe></div>
@@ -272,7 +275,7 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
     <section class="last" id="tai" aria-labelledby="h-get">
       <h2 id="h-get" data-en="Let it in the water">Mời nó xuống nước</h2>
       <p class="text" data-en="The app and the browser extension are on one page, with the first-time steps in pictures.">Ứng dụng và tiện ích trình duyệt nằm chung một trang, kèm hướng dẫn từng bước bằng hình cho lần cài đầu tiên.</p>
-      <a class="get" href="download.html" target="_blank" rel="noopener" data-en="Download CapyLoad">Tải CapyLoad</a>
+      <a class="get" href="download.html" data-en="Download CapyLoad">Tải CapyLoad</a>
     </section>
   </main>
 
