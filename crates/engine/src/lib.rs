@@ -1,6 +1,7 @@
 //! CapyLoad download engine. Knows nothing about the UI.
 pub mod disk;
 pub mod dns;
+pub mod facebook;
 pub mod filename;
 pub mod ftp;
 pub mod hls;

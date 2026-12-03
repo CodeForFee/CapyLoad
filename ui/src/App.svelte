@@ -254,4 +254,16 @@
   .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 10px; width: auto; }
   .toast { position: fixed; top: 64px; left: 50%; margin-left: -190px; width: 380px; display: flex; gap: 9px; align-items: center; background: var(--raise); border-radius: 13px; padding: 11px 15px; box-shadow: var(--shadow); z-index: 20; }
   .toast :global(svg) { color: var(--accent); flex: none; }
+  @media (max-width: 740px) {
+    header { flex-wrap: wrap; height: auto; padding: 10px 10px 4px 14px; gap: 4px; }
+    .tabs { order: 1; width: 100%; overflow-x: auto; scrollbar-width: none; margin-left: -6px; }
+    .tabs button { padding: 6px 11px; }
+    .gap, .sep, .win { display: none; }
+    .find { flex: 1; }
+    .find input, .find input:focus { width: 100%; }
+    main { position: relative; height: calc(100% - 88px); }
+    .list { padding: 4px 8px 84px; }
+    .side { position: absolute; inset: auto 0 0; z-index: 6; padding: 0 10px 10px; display: grid; max-height: 100%; }
+    .toast { left: 10px; right: 10px; width: auto; margin: 0; }
+  }
 </style>

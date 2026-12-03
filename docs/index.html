@@ -115,12 +115,19 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
 
 @media (max-width: 800px) {
   body { font-size: 17px; }
-  .frame { overflow-x: auto; } .shot .frame iframe { width: 720px; height: 560px; } .film .frame iframe { height: 520px; }
+  .in { width: min(1120px, 100% - 36px); }
+  header { padding: 18px 0; } section { padding-top: 96px; } footer { margin-top: 80px; }
+  .shot .frame iframe { height: min(640px, 84svh); } .film .frame iframe { height: min(520px, 76svh); }
+  .try { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -18px; padding-inline: 18px; } .try button { flex: none; }
+  .film .text { margin: 20px 0 26px; }
+  .sim { padding: 16px; border-radius: 18px; } .bar button { padding: 5px 13px 7px; font-size: 15px; }
+  .sea { height: 84px; } .sea svg.w { height: 34px; } .sea .front { height: 25px !important; } body { padding-bottom: 96px; }
   .lead, .how, .habits > div { grid-template-columns: minmax(0, 1fr); }
   .nots { columns: 1; }
   .race div { grid-template-columns: 92px 1fr; gap: 10px; font-size: 16px; }
   .hero h1 em { padding-left: 0; } .get { font-size: 17px; padding: 15px 20px 17px; gap: 10px; } .get small { font-size: 13px; } .hero h1 em { max-width: none; } .mark { position: static; display: block; width: 210px; margin: 0 0 18px -14px; }
-  .swim { width: 98px; } .pct { left: 92px; bottom: 38px; font-size: 16px; } .swim.end .pct { right: 92px; }
+  .swim { width: 68px; bottom: 14px; } .pct { left: 64px; bottom: 22px; font-size: 13px; padding: 0 9px 2px; } .swim.end .pct { right: 64px; }
+  .get { white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .sea *, .swim svg, .mark * { animation: none !important; } }
 </style>
@@ -178,7 +185,7 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
         <div class="text">
           <p data-en="A browser usually fetches a file over one connection, start to finish. If the server is far away, or only gives each connection so much, you wait.">Trình duyệt thường tải một file bằng một kết nối, từ đầu tới cuối. Máy chủ ở xa, hoặc chỉ cho mỗi kết nối chừng ấy tốc độ, thì bạn ngồi chờ.</p>
           <p data-en="CapyLoad opens many, each with its own stretch. A lane that finishes early halves the longest stretch still open and swims half of it. Nobody sits idle near the end.">CapyLoad mở nhiều kết nối, mỗi kết nối lo một khúc. Làn nào xong sớm sẽ cắt đôi khúc dài nhất đang dở và bơi giúp. Vì thế không có làn nào ngồi không lúc gần về đích.</p>
-          <p class="dim" data-en="Each dot is a piece of the file. Try the buttons.">Mỗi chấm là một phần của file. Bấm thử bên cạnh.</p>
+          <p class="dim" data-en="Each dot is a piece of the file. Try the buttons.">Mỗi chấm là một phần của file. Bấm thử các nút nhé.</p>
         </div>
       </div>
       <div class="sim">

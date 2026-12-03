@@ -119,4 +119,9 @@
   dd { margin: 0; text-align: right; }
   /* The end of a path says more than its beginning. */
   .path { direction: rtl; }
+  @media (max-width: 740px) {
+    aside { width: 100%; max-height: min(430px, 72vh); }
+    .in { padding-top: 20px; }
+    .hero { width: 84px; height: 84px; }
+  }
 </style>

@@ -177,18 +177,22 @@ async function offer(sender, m) {
   try {
     const page = x?.page ?? m.page;
     // Pointing at the button: the app reads the page now, so the press and the download find it ready.
-    if (m.warm) return isHttp(page) ? { ok: (await send({ cmd: 'formats', url: page })).ok } : { ok: false };
+    if (m.warm) {
+      if (isHttp(page)) send({ cmd: 'formats', url: page }).catch(() => {});
+      return { ok: true, page };
+    }
     // First look: only what is known without waiting.
     if (m.quick) {
       const now = isHttp(page) && (await ofPlayer(sender, page));
       if (now) return { ...now, final: true };
       const seen = x?.meta ? choices(x, m.height) : [];
-      return seen.length ? { ok: true, title, options: seen } : { ok: false };
+      return { ok: seen.length > 0, title, options: seen, page };
     }
     let options = isHttp(page) ? await ofPage(page) : [];
+    const read = options.length > 0 && !old;
     if (!options.length) options = await ofEntry();
     if (!options.length && m.href !== page && isHttp(m.href)) options = await ofPage(m.href);
-    return options.length ? { ok: true, title, options, old } : { ok: false, error: 'noVideo' };
+    return options.length ? { ok: true, title, options, old, page: read } : { ok: false, error: 'noVideo' };
   } catch {
     return { ok: false, error: 'noAppShort' };
   }

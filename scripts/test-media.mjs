@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import vm from 'node:vm';
 
 const ctx = vm.createContext({ URL, atob });
-vm.runInContext(readFileSync(join(import.meta.dirname, '..', 'extension', 'media.js'), 'utf8'), ctx);
-const { identify, merge, plan, match, variants, choices, fromYouTube } = ctx;
+for (const f of ['media.js', 'facebook.js']) vm.runInContext(readFileSync(join(import.meta.dirname, '..', 'extension', f), 'utf8'), ctx);
+const { identify, merge, plan, match, variants, choices, fromYouTube, facebookFind, facebookRows } = ctx;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 const fb = (tag, id, extra = '') =>
@@ -72,6 +72,16 @@ assert.deepEqual(rows.map((r) => [r.group ?? 'video', r.height ?? 0, r.ext, r.si
   ['video', 2160, 'mkv', 104, '2160'], ['video', 1080, 'mp4', 24, '1080'], ['audio', 0, 'm4a', 4, 'audio'], ['audio', 0, 'mp3', 0, 'mp3'], ['subs', 0, 'srt', 0, 'sub:vi'],
 ]);
 assert.equal(fromYouTube({ list: [], subs: [] }, 'x').length, 0);
+
+// A Facebook page as a signed-in browser gets it: the right video among several, each size once.
+const media = (id) => ({ id, playable_duration_in_ms: 8000, videoDeliveryLegacyFields: { browser_native_hd_url: 'https://v/hd', browser_native_sd_url: 'javascript:x' } });
+const html = `<script type="application/json" data-sjs>${JSON.stringify({ a: [{ media: media('111111') }, { media: media('222222') }] })}</script>`;
+assert.equal(facebookFind(html, '222222').id, '222222');
+assert.equal(facebookFind(html, '333333'), null);
+const tr = (w, h, codecs, bandwidth, more = {}) => ({ url: `https://v/${h}${codecs}`, audio: false, codecs, width: w, height: h, bandwidth, ...more });
+const fbRows = plain(facebookRows(media('1'), [tr(720, 1280, 'vp09', 9e6), tr(720, 1280, 'avc1', 4e6), tr(360, 640, 'avc1', 1e6), tr(0, 0, 'mp4a', 64000, { audio: true }), tr(1080, 1920, 'avc1', 9e6, { url: 'http://plain' })], 'N'));
+assert.deepEqual(fbRows.map((r) => [r.group ?? 'video', r.height ?? 0, r.send.url, !!r.send.audio]), [['video', 720, 'https://v/1280avc1', true], ['video', 360, 'https://v/640avc1', true], ['audio', 0, 'https://v/0mp4a', false]]);
+assert.deepEqual(plain(facebookRows(media('1'), [], 'N')).map((r) => r.name), ['HD']);
 
 // Everything else.
 assert.equal(identify('https://r1.googlevideo.com/videoplayback?itag=1', 'video/mp4', '9000000', null), null);

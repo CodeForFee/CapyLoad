@@ -2,8 +2,9 @@
 //! and only formats we cannot fetch ourselves are left to yt-dlp.
 use crate::http::{self, Request};
 use crate::tools::{Tools, command};
-use crate::{CancellationToken, Error, Stats, filename, platform};
+use crate::{CancellationToken, Error, Stats, facebook, filename, platform};
 use serde::Deserialize;
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -15,22 +16,6 @@ use tokio::process::Command;
 use tokio::sync::OnceCell;
 use tokio::time::sleep;
 
-#[derive(Deserialize)]
-#[serde(default)]
-struct Info {
-    title: String,
-    ext: String,
-    requested_formats: Vec<Format>,
-    #[serde(flatten)]
-    one: Format,
-}
-
-impl Default for Info {
-    fn default() -> Self {
-        Info { title: "video".into(), ext: "mp4".into(), requested_formats: vec![], one: Format::default() }
-    }
-}
-
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 struct Format {
@@ -40,6 +25,35 @@ struct Format {
     #[serde(rename = "ext")]
     kind: Option<String>,
     http_headers: BTreeMap<String, String>,
+    cookies: Option<String>,
+}
+
+impl Format {
+    fn headers(&self) -> Vec<(String, String)> {
+        let mut h: Vec<_> = self.http_headers.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        if let Some(c) = cookies_for(self.cookies.as_deref().unwrap_or(""), self.url.as_deref().unwrap_or("")) {
+            h.push(("Cookie".into(), c));
+        }
+        h
+    }
+}
+
+/// yt-dlp lists cookies as `name=value; Domain=.x; Path=/; ...; name=value; ...`. Only those meant for this host.
+fn cookies_for(list: &str, url: &str) -> Option<String> {
+    let host = url::Url::parse(url).ok()?.host_str()?.to_string();
+    let mut all: Vec<(String, String)> = Vec::new();
+    for part in list.split("; ") {
+        let (k, v) = part.split_once('=').unwrap_or((part, ""));
+        match k.to_ascii_lowercase().as_str() {
+            "domain" => all.last_mut()?.1 = v.trim_start_matches('.').into(),
+            "path" | "expires" | "max-age" | "secure" | "httponly" | "samesite" | "version" | "" => {}
+            // Quoted values are yt-dlp's way of writing them down.
+            _ => all.push((format!("{k}={}", v.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(v)), String::new())),
+        }
+    }
+    let ours = |d: &str| !d.is_empty() && (host == d || host.ends_with(&format!(".{d}")));
+    let c: Vec<_> = all.into_iter().filter(|(_, d)| ours(d)).map(|(c, _)| c).collect();
+    (!c.is_empty()).then(|| c.join("; "))
 }
 
 /// One entry of a playlist page.
@@ -87,12 +101,7 @@ fn failure(stderr: &[u8]) -> Error {
 
 async fn run_json(mut c: Command, url: &str, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
     // "--": a link can never be read as an option.
-    c.arg("--").arg(url);
-    output(c, cancel).await
-}
-
-async fn output(mut c: Command, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
-    let run = c.stdout(Stdio::piped()).stderr(Stdio::piped()).output();
+    let run = c.arg("--").arg(url).stdout(Stdio::piped()).stderr(Stdio::piped()).output();
     let out = tokio::select! {
         _ = cancel.cancelled() => return Err(Error::Paused),
         r = tokio::time::timeout(Duration::from_secs(120), run) => r.map_err(|_| Error::Stalled)??,
@@ -119,11 +128,86 @@ async fn extract(tools: &Tools, req: &Request, args: &[&str], cancel: &Cancellat
     }
 }
 
+fn is_youtube(url: &str) -> bool {
+    let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+    ["youtube.com", "youtu.be"].iter().any(|s| host == *s || host.ends_with(&format!(".{s}")))
+}
+
+/// Everything about one video. `careful` skips the short cuts, for when what they gave did not work.
+async fn read(tools: &Tools, req: &Request, careful: bool, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
+    let url = &req.urls[0];
+    if !careful && facebook::is_ours(url) {
+        let page = tokio::select! {
+            _ = cancel.cancelled() => return Err(Error::Paused),
+            r = facebook::read(req) => r,
+        };
+        if let Ok(v) = page {
+            return serde_json::to_vec(&v).map_err(|e| Error::Other(e.to_string()));
+        }
+    }
+    if !careful && is_youtube(url) {
+        // This client's addresses need no JavaScript, which is most of the waiting.
+        let mut c = ytdlp(tools, req)?;
+        c.args(["--extractor-args", "youtube:player_client=visionos", "-J", "--no-playlist"]);
+        match run_json(c, url, cancel).await {
+            Ok(out) if serde_json::from_slice::<Value>(&out).is_ok_and(|v| usable(&v).iter().any(|f| f["height"].is_u64())) => return Ok(out),
+            Err(Error::Paused) => return Err(Error::Paused),
+            _ => {}
+        }
+    }
+    extract(tools, req, &["-J", "--no-playlist"], cancel).await
+}
+
+/// Formats worth offering, worst first. A copy with the site's mark burnt in is not.
+fn usable(v: &Value) -> Vec<&Value> {
+    let all = || v["formats"].as_array().into_iter().flatten().filter(|f| f["vcodec"] != "none" || f["acodec"] != "none");
+    let clean: Vec<_> = all().filter(|f| !f["format_note"].as_str().is_some_and(|n| n.contains("watermark"))).collect();
+    if clean.is_empty() { all().collect() } else { clean }
+}
+
+fn has(f: &Value, codec: &str) -> bool {
+    f[codec] != "none"
+}
+
+/// TikTok's separate sound is the song's, not the video's.
+fn own_sound(v: &Value) -> bool {
+    v["extractor_key"] == "TikTok"
+}
+
+fn label(f: &Value) -> u64 {
+    let n = |k: &str| f[k].as_u64();
+    n("height").map_or(0, |h| n("width").map_or(h, |w| w.min(h)))
+}
+
+/// What yt-dlp would choose for `selector(format)`, without starting it again.
+fn pick(v: &Value, format: &str) -> Option<Vec<Format>> {
+    let all = usable(v);
+    // Worst first, so the best is the last.
+    let last = |ok: &dyn Fn(&Value) -> bool| all.iter().rev().copied().find(|f| ok(f));
+    let both = |f: &Value| has(f, "vcodec") && has(f, "acodec");
+    let sound = last(&|f| !has(f, "vcodec") && has(f, "acodec"));
+    let chosen: Vec<&Value> = if let Some(id) = format.strip_prefix("id:") {
+        vec![last(&|f| f["format_id"] == id)?]
+    } else if matches!(format, "audio" | "mp3") {
+        vec![sound.filter(|_| !own_sound(v)).or_else(|| last(&both))?]
+    } else {
+        let limit = format.parse::<u64>().ok();
+        let fits = |f: &Value| has(f, "vcodec") && limit.is_none_or(|l| f["height"].as_u64().is_some_and(|h| h <= l));
+        let best = last(&fits).or_else(|| last(&both))?;
+        // The same picture as a plain file is the faster download.
+        let plain = |f: &Value| matches!(f["protocol"].as_str(), Some("http" | "https"));
+        let same = |f: &Value| fits(f) && plain(f) && label(f) == label(best) && f["fps"] == best["fps"];
+        let best = last(&same).unwrap_or(best);
+        if has(best, "acodec") { vec![best] } else { std::iter::once(best).chain(sound).collect() }
+    };
+    chosen.into_iter().map(|f| Format::deserialize(f).ok()).collect()
+}
+
 /// Titles and links behind a page; a single video yields one entry.
 pub async fn list(tools: &Tools, req: &Request) -> Result<Vec<Entry>, Error> {
     let out = extract(tools, req, &["-J", "--flat-playlist"], &CancellationToken::new()).await?;
-    let v: serde_json::Value = serde_json::from_slice(&out).map_err(|e| Error::Other(e.to_string()))?;
-    let entry = |v: &serde_json::Value| {
+    let v: Value = serde_json::from_slice(&out).map_err(|e| Error::Other(e.to_string()))?;
+    let entry = |v: &Value| {
         let url = v["webpage_url"].as_str().or(v["url"].as_str())?;
         let title = v["title"].as_str().unwrap_or(url);
         (url.starts_with("http://") || url.starts_with("https://")).then(|| Entry { url: url.into(), title: title.into() })
@@ -173,8 +257,8 @@ pub struct Sub {
 pub async fn choices(tools: &Tools, req: &Request) -> Result<Choices, Error> {
     let cell = recent(req);
     // Asked twice (pointing at the button, then pressing it): the second waits for the first.
-    let out = cell.get_or_try_init(async || extract(tools, req, &["-J", "--no-playlist"], &CancellationToken::new()).await).await?;
-    let v: serde_json::Value = serde_json::from_slice(out).map_err(|e| Error::Other(e.to_string()))?;
+    let out = cell.get_or_try_init(async || read(tools, req, false, &CancellationToken::new()).await).await?;
+    let v: Value = serde_json::from_slice(out).map_err(|e| Error::Other(e.to_string()))?;
     offered(&v).ok_or_else(|| Error::Other("no video on this page".into()))
 }
 
@@ -201,40 +285,35 @@ fn recent(req: &Request) -> Arc<OnceCell<Vec<u8>>> {
 }
 
 /// The page as already read, or being read now; used once, so a retry always reads it afresh.
-async fn known(tools: &Tools, req: &Request, format: &str, cancel: &CancellationToken) -> Option<Vec<u8>> {
+async fn known(tools: &Tools, req: &Request, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
     let cell = {
         let mut all = RECENT.lock().unwrap();
-        let at = all.iter().position(|p| p.0 == key(req) && p.1.elapsed() < Duration::from_secs(600))?;
-        all.remove(at).2
+        let at = all.iter().position(|p| p.0 == key(req) && p.1.elapsed() < Duration::from_secs(600));
+        at.map(|i| all.remove(i).2).unwrap_or_default()
     };
-    let json = tokio::select! {
-        _ = cancel.cancelled() => return None,
-        j = cell.get_or_try_init(async || extract(tools, req, &["-J", "--no-playlist"], cancel).await) => j.ok()?,
-    };
-    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let file = std::env::temp_dir().join(format!("capyload-{}-{}.json", std::process::id(), N.fetch_add(1, Relaxed)));
-    tokio::fs::write(&file, json).await.ok()?;
-    let mut c = ytdlp(tools, req).ok()?;
-    c.args(["-J", "--no-playlist", "-f", &selector(format), "--load-info-json"]).arg(&file);
-    let out = output(c, cancel).await.ok();
-    let _ = tokio::fs::remove_file(&file).await;
-    out
+    tokio::select! {
+        _ = cancel.cancelled() => Err(Error::Paused),
+        j = cell.get_or_try_init(async || read(tools, req, false, cancel).await) => j.cloned(),
+    }
 }
 
-fn offered(v: &serde_json::Value) -> Option<Choices> {
-    let all = v["formats"].as_array().filter(|a| !a.is_empty())?;
+fn offered(v: &Value) -> Option<Choices> {
+    let all = usable(v);
+    if all.is_empty() {
+        return None;
+    }
     let seconds = v["duration"].as_f64().unwrap_or(0.0);
-    let size = |f: &serde_json::Value| {
+    let size = |f: &Value| {
         let guess = || f["tbr"].as_f64().map(|kbps| kbps * 125.0 * seconds);
         f["filesize"].as_f64().or(f["filesize_approx"].as_f64()).or_else(guess).unwrap_or(0.0) as u64
     };
-    let ext = |f: &serde_json::Value| f["ext"].as_str().unwrap_or("mp4").to_string();
+    let ext = |f: &Value| f["ext"].as_str().unwrap_or("mp4").to_string();
     // Sorted by yt-dlp, worst first, with the same rules as the download.
-    let sound = all.iter().rev().find(|f| f["vcodec"] == "none" && f["acodec"].as_str().is_some_and(|a| a != "none"));
-    let mut by: BTreeMap<u64, (u64, &serde_json::Value)> = BTreeMap::new();
-    for f in all.iter().filter(|f| f["vcodec"] != "none") {
+    let sound = all.iter().copied().rev().find(|f| f["vcodec"] == "none" && f["acodec"].as_str().is_some_and(|a| a != "none"));
+    let mut by: BTreeMap<u64, (u64, &Value)> = BTreeMap::new();
+    for f in all.iter().copied().filter(|f| f["vcodec"] != "none") {
         if let Some(h) = f["height"].as_u64() {
-            let label = f["width"].as_u64().map_or(h, |w| w.min(h));
+            let label = label(f);
             let limit = by.get(&label).map_or(h, |b| b.0.max(h));
             by.insert(label, (limit, f));
         }
@@ -253,14 +332,14 @@ fn offered(v: &serde_json::Value) -> Option<Choices> {
         }
     }).collect();
     if formats.is_empty() {
-        let named = |f: &&serde_json::Value| f["vcodec"] != "none" && f["acodec"] != "none" && f["format_id"].as_str().is_some_and(is_id);
-        formats.extend(all.iter().rev().filter(named).take(6).map(|f| {
+        let named = |f: &Value| f["vcodec"] != "none" && f["acodec"] != "none" && f["format_id"].as_str().is_some_and(is_id);
+        formats.extend(all.iter().rev().filter(|f| named(f)).take(6).map(|f| {
             let id = f["format_id"].as_str().unwrap_or_default();
             Choice { format: format!("id:{id}"), name: Some(id.to_uppercase()), label: 0, fps: 0, ext: ext(f), size: size(f) }
         }));
     }
     let mut audio = Vec::new();
-    if let Some(s) = sound {
+    if let Some(s) = sound.filter(|_| !own_sound(v)) {
         let kbps = s["abr"].as_f64().or(s["tbr"].as_f64()).unwrap_or(0.0).round() as u64;
         audio.push(Sound { format: "audio", ext: ext(s), kbps, size: size(s) });
     }
@@ -269,7 +348,7 @@ fn offered(v: &serde_json::Value) -> Option<Choices> {
     }
     let list = |k: &str| v[k].as_object().cloned().unwrap_or_default();
     let (made, auto) = (list("subtitles"), list("automatic_captions"));
-    let one = |(lang, tracks): (&String, &serde_json::Value), auto: bool| {
+    let one = |(lang, tracks): (&String, &Value), auto: bool| {
         let name = tracks[0]["name"].as_str().unwrap_or(lang).to_string();
         is_lang(lang).then(|| Sub { format: format!("sub:{lang}"), name, auto })
     };
@@ -309,11 +388,7 @@ pub async fn download(
     if lang.is_some_and(|l| !is_lang(l)) {
         return Err(Error::Other("unknown subtitle language".into()));
     }
-    let out = match known(tools, req, format, cancel).await {
-        Some(out) => out,
-        None => extract(tools, req, &["-J", "--no-playlist", "-f", &selector(format)], cancel).await?,
-    };
-    let info: Info = serde_json::from_slice(&out).map_err(|e| Error::Other(format!("yt-dlp: {e}")))?;
+    let mut v = parse_info(&known(tools, req, cancel).await?)?;
 
     let mut dir = req.dir.clone();
     if req.categorize {
@@ -324,16 +399,9 @@ pub async fn download(
     // A name ending in our own extension comes from an earlier run of this same item.
     let stem = match &req.name {
         Some(n) => Path::new(n).file_stem().unwrap_or_default().to_string_lossy().into_owned(),
-        None => filename::sanitize(&info.title),
+        None => filename::sanitize(v["title"].as_str().unwrap_or("video")),
     };
     let stem = short(&stem);
-    let formats = if info.requested_formats.is_empty() { vec![info.one.clone()] } else { info.requested_formats.clone() };
-    let ext = |f: &Format| f.kind.clone().unwrap_or_else(|| info.ext.clone());
-    let exts: Vec<String> = formats.iter().map(&ext).collect();
-    let container = container(&exts.iter().map(String::as_str).collect::<Vec<_>>());
-    let target = dir.join(filename::sanitize(&format!("{stem}.{container}")));
-    *st.path.lock().unwrap() = Some(target.clone());
-    let _awake = platform::KeepAwake::new();
     if let Some(lang) = lang {
         // An earlier download of the same language names it already.
         let stem = stem.strip_suffix(&format!(".{lang}")).unwrap_or(&stem);
@@ -349,16 +417,25 @@ pub async fn download(
         finish(&fin, &req.urls[0], st)?;
         return Ok(fin);
     }
-    if formats.len() > 1 || format == "mp3" {
-        tools.ffmpeg()?; // before spending any bandwidth
-    }
-
-    let plain = formats.iter().all(|f| matches!(f.protocol.as_deref(), Some("http" | "https")) && f.url.is_some());
-    let mut fin = if plain {
+    let _awake = platform::KeepAwake::new();
+    let mut careful = false;
+    let mut fin = loop {
+        let formats = pick(&v, format).ok_or_else(|| Error::Other("no video on this page".into()))?;
+        let ext = |f: &Format| f.kind.clone().unwrap_or_else(|| "mp4".into());
+        let exts: Vec<String> = formats.iter().map(&ext).collect();
+        let container = container(&exts.iter().map(String::as_str).collect::<Vec<_>>());
+        let target = dir.join(filename::sanitize(&format!("{stem}.{container}")));
+        *st.path.lock().unwrap() = Some(target.clone());
+        if formats.len() > 1 || format == "mp3" {
+            tools.ffmpeg()?; // before spending any bandwidth
+        }
+        if !formats.iter().all(|f| matches!(f.protocol.as_deref(), Some("http" | "https")) && f.url.is_some()) {
+            break delegate(req, format, tools, &filename::unique(&target), st, cancel).await?;
+        }
         let mut jobs = Vec::new();
         for f in &formats {
             let mut r = Request::new(f.url.clone().unwrap(), &dir);
-            r.headers = f.http_headers.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            r.headers = f.headers();
             r.proxy = req.proxy.clone();
             r.limiter = req.limiter.clone();
             r.max_conns = req.max_conns;
@@ -366,9 +443,14 @@ pub async fn download(
             r.name = Some(filename::sanitize(&format!("{stem}.f{id}.{}", ext(f))));
             jobs.push((r, Arc::new(Stats::default())));
         }
-        fetch(jobs, &target, tools, st, cancel).await?
-    } else {
-        delegate(req, format, tools, &filename::unique(&target), st, cancel).await?
+        match fetch(jobs, &target, tools, st, cancel).await {
+            // The quick way gave an address the site does not honour: once more, the long way.
+            Err(Error::Status(400..=499)) if !careful => {
+                careful = true;
+                v = parse_info(&read(tools, req, true, cancel).await?)?;
+            }
+            r => break r?,
+        }
     };
     if format == "mp3" {
         let out = filename::unique(&dir.join(format!("{stem}.mp3")));
@@ -385,6 +467,10 @@ pub async fn download(
     }
     finish(&fin, &req.urls[0], st)?;
     Ok(fin)
+}
+
+fn parse_info(out: &[u8]) -> Result<Value, Error> {
+    serde_json::from_slice(out).map_err(|e| Error::Other(format!("yt-dlp: {e}")))
 }
 
 /// Room for `.f137.mp4`: cut later, both tracks of a long title would get the same name.
@@ -552,17 +638,28 @@ async fn delegate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn parses_yt_dlp_output() {
-        let i: Info = serde_json::from_str(
-            r#"{"title":"T","ext":"mkv","requested_formats":[{"url":"https://a","protocol":"https","format_id":"137","ext":"mp4","http_headers":{"User-Agent":"x"}},{"url":"https://b","protocol":"https","format_id":"140","ext":"m4a"}]}"#,
-        )
-        .unwrap();
-        assert_eq!(i.requested_formats[0].kind.as_deref(), Some("mp4"));
-        let i: Info = serde_json::from_str(r#"{"title":"T","ext":"mp4","url":"https://a","protocol":"m3u8_native"}"#).unwrap();
-        assert!(i.requested_formats.is_empty() && i.one.url.is_some());
-        let v = serde_json::json!({"title":"T","formats":[
+        let f = |id: &str, v: &str, a: &str, h: u64, p: &str| json!({"format_id": id, "vcodec": v, "acodec": a, "height": h, "protocol": p, "ext": "mp4", "url": "https://a"});
+        let v = json!({"formats": [
+            f("board", "none", "none", 90, "mhtml"), f("s1", "none", "opus", 0, "https"), f("s2", "none", "mp4a", 0, "https"),
+            f("360", "h264", "none", 360, "https"), f("b360", "h264", "mp4a", 360, "https"), f("1080", "h264", "none", 1080, "https"), f("1080m", "h264", "none", 1080, "m3u8_native"),
+        ]});
+        let ids = |v: &Value, s: &str| pick(v, s).map(|l| l.into_iter().map(|f| f.format_id.unwrap()).collect::<Vec<_>>().join("+"));
+        for (s, want) in [("", "1080+s2"), ("1080", "1080+s2"), ("720", "b360"), ("audio", "s2"), ("mp3", "s2"), ("id:360", "360"), ("90", "b360")] {
+            assert_eq!(ids(&v, s).as_deref(), Some(want), "{s}");
+        }
+        // TikTok: never the marked copy, and the video's own sound.
+        let mut t = json!({"extractor_key": "TikTok", "formats": [f("music", "none", "aac", 0, "https"), f("h", "h264", "aac", 1024, "https"), f("download", "h264", "aac", 2000, "https")]});
+        t["formats"][2]["format_note"] = "watermarked".into();
+        assert_eq!((ids(&t, ""), ids(&t, "mp3")), (Some("h".into()), Some("h".into())));
+        assert_eq!(offered(&t).unwrap().audio.iter().map(|a| a.format).collect::<Vec<_>>(), ["mp3"]);
+        let jar = r#"a=1; Domain=.tiktok.com; Path=/; Secure; Expires=9; tok="x=="; Domain=.tiktok.com; Path=/; b=2; Domain=.other.com; Path=/"#;
+        assert_eq!(cookies_for(jar, "https://v19.tiktok.com/x").as_deref(), Some("a=1; tok=x=="));
+        assert_eq!(cookies_for(jar, "https://nottiktok.com/x"), None);
+        let v = json!({"title":"T","formats":[
             {"vcodec":"none","acodec":"mp4a","ext":"m4a","abr":128.4,"filesize":100}, {"format_id":"hd"},
             {"vcodec":"h264","acodec":"none","ext":"mp4","width":360,"height":640,"filesize":900},
             {"vcodec":"h264","acodec":"none","ext":"mp4","width":360,"height":636,"filesize":1000},
@@ -574,12 +671,12 @@ mod tests {
         assert_eq!(c.formats, [big, small]);
         assert_eq!(c.audio.iter().map(|a| (a.format, a.kbps)).collect::<Vec<_>>(), [("audio", 128), ("mp3", 0)]);
         assert_eq!(c.subs.iter().map(|s| (s.format.as_str(), s.auto)).collect::<Vec<_>>(), [("sub:en", false), ("sub:vi", true)]);
-        assert_eq!(offered(&serde_json::json!({"entries":[]})), None);
-        let c = offered(&serde_json::json!({"formats":[{"format_id":"sd"},{"format_id":"hd"},{"format_id":"x]/all"}]})).unwrap();
+        assert_eq!(offered(&json!({"entries":[]})), None);
+        let c = offered(&json!({"formats":[{"format_id":"sd"},{"format_id":"hd"},{"format_id":"x]/all"}]})).unwrap();
         assert_eq!(c.formats.iter().map(|f| (f.format.as_str(), f.name.as_deref())).collect::<Vec<_>>(), [("id:hd", Some("HD")), ("id:sd", Some("SD"))]);
         assert_eq!((selector("id:hd"), selector("id:a]/b")), ("b*[format_id=hd]/b".into(), "bv*+ba/b".into()));
         // A silent video offers no sound.
-        assert!(offered(&serde_json::json!({"formats":[{"vcodec":"h264","acodec":"none","height":9}]})).unwrap().audio.is_empty());
+        assert!(offered(&json!({"formats":[{"vcodec":"h264","acodec":"none","height":9}]})).unwrap().audio.is_empty());
         assert!(is_lang("zh-Hans") && !is_lang("all,.*") && !is_lang(""));
         assert_eq!(short("a.b"), "a.b");
         let long = short(&"\u{1f600}".repeat(120));

@@ -8,6 +8,8 @@
 
   /** The link of the post a video belongs to; on a feed the address bar does not say. */
   function post(v) {
+    const tiktok = /(^|\.)tiktok\.com$/.test(location.hostname) && v.closest('[id^="xgwrapper-"]')?.id.match(/-(\d{10,})$/);
+    if (tiktok) return `https://www.tiktok.com/@_/video/${tiktok[1]}`;
     // Here the address bar is right, and the links around the player lead to other videos.
     if (/(^|\.)youtube\.com$/.test(location.hostname) && POST.test(location.href) && !v.closest('#inline-preview-player, ytd-video-preview')) return location.href;
     for (let el = v, n = 0; el && n < 30; el = el.parentElement, n++) {
@@ -28,15 +30,23 @@
     const r = v.getBoundingClientRect();
     return mouse[0] >= r.left && mouse[0] <= r.right && mouse[1] >= r.top && mouse[1] <= r.bottom;
   };
+  /** Is the video's top left corner really on screen, and not under the page's own header or a dialog? */
+  function corner(v) {
+    const r = v.getBoundingClientRect(), x = r.left + GAP, y = r.top + GAP;
+    if (x < 0 || y < 0 || x + 38 > innerWidth || y + 36 > innerHeight) return false;
+    const top = document.elementsFromPoint(x + 19, y + 18).find((e) => e !== host);
+    for (let e = top; e && !e.contains(v); e = e.parentElement) if (/fixed|sticky/.test(getComputedStyle(e).position)) return false;
+    return true;
+  }
   // ponytail: videos inside a page's own shadow roots are not seen; walk open roots if a site needs it.
   function best() {
-    let top = null, score = 0;
+    const all = [];
     for (const v of document.querySelectorAll('video')) {
       if (v.mediaKeys || !(v.currentSrc || v.srcObject) || gone.get(v) === v.currentSrc) continue; // protected, nothing loaded, hidden
       const s = seenArea(v) * (under(v) ? 100 : v.paused ? 0.01 : 1);
-      if (s > score) [top, score] = [v, s];
+      if (s) all.push([s, v]);
     }
-    return top;
+    return all.sort((a, b) => b[0] - a[0]).find(([, v]) => corner(v))?.[1] ?? null;
   }
 
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
@@ -141,7 +151,8 @@
     const w = conf.words;
     host = el('div');
     host.popover = 'manual';
-    host.style.cssText = 'all:initial;position:fixed;inset:auto;margin:0;padding:0;border:0;background:none;overflow:visible;width:max-content;height:max-content;z-index:2147483647';
+    // Placed in the page, not the window: it scrolls with the video by itself.
+    host.style.cssText = 'all:initial;position:absolute;inset:auto;margin:0;padding:0;border:0;background:none;overflow:visible;width:max-content;height:max-content;z-index:2147483647';
     const shadow = host.attachShadow({ mode: 'closed' });
     root = el('div', 'wrap');
     const bar = el('div', 'bar');
@@ -233,22 +244,29 @@
     if (mine !== asked) return; // closed or asked again meanwhile
     if (first?.ok) list(first, !first.final);
     if (first?.final) return warm(v); // the app gets ready for the download
+    const mineToo = await own(first?.page);
+    if (mine !== asked) return;
+    if (mineToo) list(mineToo);
+    const known = mineToo ?? first;
     const r = await send({});
     if (mine !== asked) return;
-    if (!r?.ok) return first?.ok ? list(first) : frame('', el('p', 'note', w[r?.error] ?? w.noVideo));
+    // The app's own reading has the most to offer; anything less does not replace what is shown.
+    if (known?.ok && !r?.page) return mineToo ? null : list(known);
+    if (!r?.ok) return frame('', el('p', 'note', w[r?.error] ?? w.noVideo));
     // Rows must not move under the pointer.
     const body = menu.querySelector('.body');
-    if (first?.ok && body.matches(':hover')) body.addEventListener('pointerleave', () => mine === asked && list(r), { once: true });
+    if (known?.ok && body.matches(':hover')) body.addEventListener('pointerleave', () => mine === asked && list(r), { once: true });
     else list(r);
   }
 
+  const own = (page) => (page && typeof facebookVideo === 'function' ? facebookVideo(page) : null);
   const question = (v) => ({ cmd: 'choices', src: v.currentSrc || '', seconds: Number.isFinite(v.duration) ? v.duration : 0, page: post(v), href: location.href, height: Math.min(v.videoWidth, v.videoHeight) });
   function warm(v) {
     if (!chrome.runtime?.id) return;
     const q = question(v), id = q.page ?? q.src;
     if (warmed === id) return;
     warmed = id;
-    chrome.runtime.sendMessage({ ...q, warm: true }).catch(() => {});
+    chrome.runtime.sendMessage({ ...q, warm: true }).then((r) => own(r?.page), () => {});
   }
 
   function list(r, waiting) {
@@ -304,18 +322,17 @@
     host.style.display = 'none';
   }
 
-  /** In the corner of the video; an open panel stays inside the window. */
+  /** In the corner of the video; only the panel may reach out of it. */
   function place() {
     if (!target) return;
     const r = target.getBoundingClientRect();
-    let left = Math.max(0, r.left) + GAP, top = Math.max(0, r.top) + GAP;
+    const left = r.left + GAP, top = r.top + GAP;
     if (open) {
-      left = Math.max(GAP, Math.min(left, innerWidth - 300 - GAP));
-      top = Math.max(GAP, Math.min(top, innerHeight - 260));
-      menu.style.maxHeight = `${Math.max(180, Math.min(440, innerHeight - top - 44 - GAP))}px`;
+      menu.style.marginLeft = `${Math.round(Math.min(0, innerWidth - 300 - GAP - left))}px`;
+      menu.style.maxHeight = `${Math.round(Math.max(200, Math.min(440, innerHeight - top - 44 - GAP)))}px`;
     }
-    host.style.left = `${Math.round(left)}px`;
-    host.style.top = `${Math.round(top)}px`;
+    host.style.left = `${Math.round(left + scrollX)}px`;
+    host.style.top = `${Math.round(top + scrollY)}px`;
   }
 
   async function update() {
@@ -323,7 +340,7 @@
     if (!chrome.runtime?.id) return stop(); // the extension was reloaded
     if (document.hidden) return;
     const v = open && target?.isConnected ? target : best();
-    if (!v || !seenArea(v)) {
+    if (!v || !seenArea(v) || !corner(v)) {
       target = null;
       return hide();
     }

@@ -56,6 +56,10 @@ pub async fn update_download(app: AppHandle, p: State<'_, Pending>) -> Res<()> {
 /// Downloads stop cleanly first and continue after the restart. Does not return: the installer takes over.
 #[tauri::command]
 pub async fn update_install(m: Mgr<'_>, p: State<'_, Pending>) -> Res<()> {
+    // A test or portable copy: the installer would replace the installed app and start it with this copy's settings.
+    if std::env::var_os("CAPYLOAD_DATA").is_some() {
+        return Err("a test or portable copy does not install updates".into());
+    }
     let ready = p.0.lock().unwrap().take();
     let Some((u, Some(bytes))) = ready else { return Err("nothing downloaded".into()) };
     m.shutdown().await;

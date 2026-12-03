@@ -53,6 +53,9 @@
   small { font-weight: 400; font-size: 11.5px; color: var(--dim); margin-left: 1px; }
   .act { opacity: 0; transition: opacity 0.18s, background 0.18s; }
   .row:hover .act, .selected .act, .act:focus-visible, .paused .act, .error .act { opacity: 1; }
+  /* No pointer to rest on it. */
+  @media (hover: none) { .act { opacity: 1; } }
+  @media (max-width: 740px) { .row { gap: 12px; padding: 9px 8px; } .speed { font-size: 13px; } }
   .swap { display: grid; animation: swap 0.22s ease-out; }
   @keyframes swap { from { scale: 0.5; opacity: 0; } }
 </style>
