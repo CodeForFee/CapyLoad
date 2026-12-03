@@ -222,7 +222,7 @@ fn announce(app: &AppHandle, ids: Vec<i64>) {
     let how = app.state::<Arc<Manager>>().settings().on_new;
     let fresh = app.state::<Fresh>();
     let main = app.get_webview_window("main");
-    let seen = main.as_ref().is_some_and(|w| w.is_focused().unwrap_or(false));
+    let seen = main.as_ref().is_some_and(|w| w.hwnd().is_ok_and(|h| system::in_front(h.0)));
     // Never over a film or a slide; the small window may appear there.
     if matches!(how.as_str(), "both" | "open") && screen == system::Screen::Free {
         fresh.put("main", &ids);

@@ -13,7 +13,7 @@ use windows_sys::Win32::UI::Shell::{
     QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState, ShellExecuteW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG, RegisterClassW, WM_CLIPBOARDUPDATE,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW, HWND_MESSAGE, MSG, RegisterClassW, WM_CLIPBOARDUPDATE,
     WNDCLASSW,
 };
 
@@ -83,6 +83,11 @@ pub fn screen() -> Screen {
         0 if s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE => Screen::Private,
         _ => Screen::Free,
     }
+}
+
+/// Asked of Windows: with the page inside it focused, a window counts as unfocused to Tauri.
+pub fn in_front(w: HWND) -> bool {
+    unsafe { GetForegroundWindow() == w }
 }
 
 pub fn power(action: &str) {
