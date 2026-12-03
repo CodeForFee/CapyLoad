@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = { on: true, tag: true, minKB: 512, skipExt: 'crx torrent', skipHosts: [], lang: null };
-const SITE = 'https://codeforfee.github.io/CapyLoad/';
+const SITE = 'https://codeforfee.github.io/CapyLoad/download.html';
 const ask = (m) => chrome.runtime.sendMessage(m).catch((e) => ({ ok: false, error: e.message }));
 const size = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : `${Math.max(0.1, n / 1048576).toFixed(n < 104857600 ? 1 : 0)} MB`);
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
@@ -25,7 +25,6 @@ function label(el, text) {
 function speak() {
   document.documentElement.lang = $('lang').value;
   for (const el of document.querySelectorAll('[data-t]')) el.textContent = tr(el.dataset.t);
-  for (const el of document.querySelectorAll('[data-title]')) label(el, tr(el.dataset.title));
   label($('gear'), tr('settings'));
   label($('back'), tr('back'));
   $('siteName').textContent = host ? tr('onSite').replace('{0}', host) : tr('noSite');
@@ -98,7 +97,7 @@ function row(m, n) {
   name.className = 'clip';
   name.textContent = m.meta ? `${tr('video')} ${m.site}${m.seconds ? ` · ${clock(m.seconds)}` : ''}` : title;
   name.title = todo.url;
-  info.textContent = m.meta ? todo.page || todo.kind === 'site' ? [tr('best')] : [todo.height ? `${todo.height}p` : '', tr(todo.audio ? 'joined' : 'withSound')].filter(Boolean).join(' · ') : m.stream ? `${tr('stream')} · ${m.dash ? 'DASH' : 'HLS'}` : size(m.total);
+  info.textContent = m.meta ? todo.page || todo.kind === 'site' ? [tr('best')] : [todo.height ? `${todo.height}p` : '', tr(todo.audio ? 'joined' : 'withSound')].filter(Boolean).join(' · ') : m.stream ? tr('stream') : size(m.total);
   mid.append(name, info);
   const b = document.createElement('button');
   b.className = 'get';
@@ -127,16 +126,15 @@ async function drawMedia() {
 
 function drawHosts() {
   $('hosts').replaceChildren(
-    ...(o.skipHosts.length
-      ? o.skipHosts.map((h) => {
-          const b = document.createElement('button');
-          b.append(h, icon('x'));
-          label(b, `${tr('remove')}: ${h}`);
-          b.onclick = () => setHosts(o.skipHosts.filter((x) => x !== h));
-          return b;
-        })
-      : [tr('noHosts')]),
+    ...o.skipHosts.map((h) => {
+      const b = document.createElement('button');
+      b.append(h, icon('x'));
+      label(b, `${tr('remove')}: ${h}`);
+      b.onclick = () => setHosts(o.skipHosts.filter((x) => x !== h));
+      return b;
+    }),
   );
+  $('hostsTitle').hidden = !o.skipHosts.length;
 }
 
 function setHosts(list) {
@@ -144,6 +142,22 @@ function setHosts(list) {
   save({ skipHosts: list });
   $('site').checked = !list.includes(host);
   drawHosts();
+}
+
+/** Automatic unless an older popup stored something else: only then is there a row. */
+function drawCustom() {
+  $('minMB').value = +(o.minKB / 1024).toFixed(2);
+  $('skipExt').value = o.skipExt;
+  $('minRow').hidden = o.minKB === DEFAULTS.minKB;
+  $('extRow').hidden = o.skipExt === DEFAULTS.skipExt;
+  $('custom').hidden = $('minRow').hidden && $('extRow').hidden;
+}
+
+function custom(key, value) {
+  o[key] = value;
+  if (value === DEFAULTS[key]) chrome.storage.local.remove(key);
+  else save({ [key]: value });
+  drawCustom();
 }
 
 function pane(settings) {
@@ -173,8 +187,7 @@ function dimSite() {
   $('on').checked = o.on;
   $('tag').checked = o.tag;
   $('site').checked = !o.skipHosts.includes(host);
-  $('minMB').value = +(o.minKB / 1024).toFixed(2);
-  $('skipExt').value = o.skipExt;
+  drawCustom();
   $('page').disabled = $('all').disabled = !host;
   dimSite();
   speak();
@@ -187,8 +200,10 @@ function dimSite() {
   $('tag').onchange = () => save({ tag: $('tag').checked });
   $('more').onclick = () => document.body.classList.add('streams');
   $('site').onchange = () => setHosts($('site').checked ? o.skipHosts.filter((h) => h !== host) : [...o.skipHosts, host]);
-  $('minMB').onchange = () => save({ minKB: Math.max(0, Math.round((Number($('minMB').value) || 0) * 1024)) });
-  $('skipExt').onchange = () => save({ skipExt: $('skipExt').value });
+  $('minMB').onchange = () => custom('minKB', Math.max(0, Math.round((Number($('minMB').value) || 0) * 1024)));
+  $('skipExt').onchange = () => custom('skipExt', $('skipExt').value);
+  $('minAuto').onclick = () => custom('minKB', DEFAULTS.minKB);
+  $('extAuto').onclick = () => custom('skipExt', DEFAULTS.skipExt);
   $('lang').onchange = async () => {
     await save({ lang: $('lang').value });
     await loadWords($('lang').value);
@@ -209,7 +224,10 @@ function dimSite() {
     $('up').querySelector('span').textContent = tr(ok ? 'updating' : 'updateFailed');
   };
   $('all').onclick = async () => {
-    if (!(await act($('all'), () => ask({ cmd: 'all', tabId: tab.id })))) label($('all'), tr('noLinks'));
+    const b = $('all');
+    let r;
+    const ok = await act(b, async () => (r = await ask({ cmd: 'all', tabId: tab.id })));
+    b.querySelector('span').textContent = tr(ok ? 'sent' : r?.error === 'none' ? 'noLinks' : 'notSent');
   };
   $('install').onclick = () => chrome.tabs.create({ url: SITE });
   $('retry').onclick = connect;

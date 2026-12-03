@@ -43,14 +43,15 @@ header { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px 
 .pane[inert] { opacity: 0; }
 
 .group { background: var(--group); border-radius: 14px; padding: 0 14px; flex: none; }
-.group label { display: flex; align-items: center; gap: 12px; min-height: 44px; }
-.group label + label { border-top: 1px solid var(--line); }
-.group label > span:first-child { flex: 1; }
-.group label.col { display: grid; gap: 6px; padding: 11px 0 13px; }
+.group > label { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.group > :not([hidden]) ~ * { border-top: 1px solid var(--line); }
+.group > label > span:first-child { flex: 1; }
+.group > .col { display: grid; gap: 6px; padding: 11px 0 13px; }
+.pair { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pair button { flex: none; }
 .off { opacity: 0.45; }
 .unit { display: flex; align-items: center; gap: 7px; color: var(--dim); }
 .unit input[type] { width: 66px; }
-.group label > span.unit { flex: none; }
 input:not([type='checkbox']), select { background: var(--bg); border: 0; border-radius: 9px; padding: 6px 10px; width: 100%; box-shadow: inset 0 0 0 1px var(--line); user-select: text; transition: box-shadow 0.16s; }
 select { width: auto; }
 input:not([type='checkbox']):focus, select:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--accent); }
@@ -98,13 +99,15 @@ input:not([type='checkbox']):focus, select:focus { outline: none; box-shadow: in
 @keyframes blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
 
 .acts { display: flex; gap: 8px; flex: none; }
+.stack { flex-direction: column; }
+.acts.stack > * { flex: none; }
 .primary { flex: 1; display: flex; align-items: center; justify-content: center; gap: 9px; height: 42px; border-radius: 13px; background: var(--text); color: var(--bg); font-weight: 600; padding: 0 14px; }
 .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 86%, var(--bg)); }
 .primary.ok { background: var(--accent); }
 .primary:disabled { opacity: 0.35; }
-.soft { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; background: var(--group); color: var(--dim); }
-.soft:hover:not(:disabled) { background: var(--press); color: var(--text); }
-.soft.wide { width: auto; padding: 0 16px; }
+.primary.big { height: 48px; font-size: 14.5px; }
+.soft { display: flex; align-items: center; justify-content: center; gap: 9px; height: 42px; padding: 0 16px; border-radius: 13px; background: var(--group); }
+.soft:hover:not(:disabled) { background: var(--press); }
 .soft:disabled { opacity: 0.35; }
 .soft.ok { color: var(--accent); }
 
@@ -125,3 +128,6 @@ h2 { font-size: 12px; font-weight: 600; color: var(--dim); margin: 4px 2px -4px;
 .up { flex: none; background: var(--accent); }
 .up:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--text)); }
 .up:disabled { opacity: 0.8; }
+.media .capy { width: 96px; }
+/* The update button takes the drawing's place. */
+.up:not([hidden]) ~ .media .capy { display: none; }
