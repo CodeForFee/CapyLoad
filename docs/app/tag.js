@@ -4,6 +4,8 @@
   const MIN_W = 220, MIN_H = 130, GAP = 10;
   const POST = /\/(reel|reels|videos|video|status|shorts|p|clip|clips|embed)\/[\w.-]+|\/watch\/?\?(.*&)?v=/;
   const gone = new WeakMap(); // video -> the address it was hidden with
+  // Facebook keeps its volume control in the corner; there the bar goes to the middle.
+  const MID = /(^|\.)facebook\.com$/.test(location.hostname);
   let conf, stale = false, host, root, tag, menu, pip, target, warmed = null, asked = 0, open = false, queued = false, mouse = [-1, -1];
 
   /** The link of the post a video belongs to; on a feed the address bar does not say. */
@@ -30,9 +32,9 @@
     const r = v.getBoundingClientRect();
     return mouse[0] >= r.left && mouse[0] <= r.right && mouse[1] >= r.top && mouse[1] <= r.bottom;
   };
-  /** Is the video's top left corner really on screen, and not under the page's own header or a dialog? */
+  /** Is the bar's place in the video really on screen, and not under the page's own header or a dialog? */
   function corner(v) {
-    const r = v.getBoundingClientRect(), x = r.left + GAP, y = r.top + GAP;
+    const r = v.getBoundingClientRect(), x = MID ? r.left + r.width / 2 - 19 : r.left + GAP, y = r.top + GAP;
     if (x < 0 || y < 0 || x + 38 > innerWidth || y + 36 > innerHeight) return false;
     const top = document.elementsFromPoint(x + 19, y + 18).find((e) => e !== host);
     for (let e = top; e && !e.contains(v); e = e.parentElement) if (/fixed|sticky/.test(getComputedStyle(e).position)) return false;
@@ -102,6 +104,8 @@
 
     .panel { position: relative; width: 300px; margin-top: 8px; border-radius: 16px; background: var(--bg); box-shadow: 0 14px 44px rgb(0 0 0 / .38), 0 0 0 1px var(--line); overflow: hidden; display: flex; flex-direction: column; transform-origin: 56px 0; animation: drop .24s cubic-bezier(.3, 1.15, .4, 1); }
     .panel[hidden] { display: none; }
+    .mid { display: grid; justify-items: center; }
+    .mid .panel { transform-origin: 50% 0; }
     .head { display: flex; align-items: center; gap: 10px; padding: 12px 10px 10px 14px; border-bottom: 1px solid var(--line); flex: none; }
     .head > div { flex: 1; min-width: 0; display: grid; gap: 1px; }
     .head b { font-size: 14px; font-weight: 650; }
@@ -154,7 +158,8 @@
     // Placed in the page, not the window: it scrolls with the video by itself.
     host.style.cssText = 'all:initial;position:absolute;inset:auto;margin:0;padding:0;border:0;background:none;overflow:visible;width:max-content;height:max-content;z-index:2147483647';
     const shadow = host.attachShadow({ mode: 'closed' });
-    root = el('div', 'wrap');
+    if (MID) host.style.translate = '-50%';
+    root = el('div', MID ? 'wrap mid' : 'wrap');
     const bar = el('div', 'bar');
     const fold = (...inside) => {
       const a = el('span', 'more'), b = el('span');
@@ -322,13 +327,14 @@
     host.style.display = 'none';
   }
 
-  /** In the corner of the video; only the panel may reach out of it. */
+  /** Inside the video, at its top; only the panel may reach out of it. */
   function place() {
     if (!target) return;
     const r = target.getBoundingClientRect();
-    const left = r.left + GAP, top = r.top + GAP;
+    const left = MID ? r.left + r.width / 2 : r.left + GAP, top = r.top + GAP;
     if (open) {
-      menu.style.marginLeft = `${Math.round(Math.min(0, innerWidth - 300 - GAP - left))}px`;
+      const at = MID ? left - 150 : left;
+      menu.style.translate = `${Math.round(Math.max(GAP, Math.min(at, innerWidth - 300 - GAP)) - at)}px`;
       menu.style.maxHeight = `${Math.round(Math.max(200, Math.min(440, innerHeight - top - 44 - GAP)))}px`;
     }
     host.style.left = `${Math.round(left + scrollX)}px`;
