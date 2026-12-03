@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tải CapyLoad cho Windows</title>
+<meta name="description" content="Tải ứng dụng CapyLoad cho Windows và tiện ích cho Chrome, Edge. Kèm hướng dẫn cài lần đầu từng bước.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="Tải CapyLoad cho Windows">
+<meta property="og:image" content="https://codeforfee.github.io/CapyLoad/icon.png">
+<meta property="og:url" content="https://codeforfee.github.io/CapyLoad/download.html">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700;12..96,800&subset=vietnamese&display=swap">
+<style>
+/* Same colours and type as index.html. */
+:root { --paper: #fbfaf7; --ink: #1a1814; --dim: #6a665d; --amber: #b9650f; --sun: #f2b04e; --line: rgb(26 24 20 / .14); color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --paper: #161412; --ink: #f4f0e8; --dim: #a29b8e; --amber: #eba44a; --sun: #f2b04e; --line: rgb(244 240 232 / .16); color-scheme: dark; } }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 18px/1.6 'Bricolage Grotesque', 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 1.5px; text-decoration-color: var(--amber); }
+:focus-visible { outline: 3px solid var(--amber); outline-offset: 4px; border-radius: 4px; }
+.in { width: min(1120px, 100% - 48px); margin-inline: auto; }
+h1, h2 { font-weight: 800; letter-spacing: -.035em; line-height: 1; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(46px, 8vw, 112px); }
+h2 { font-size: clamp(33px, 4.6vw, 60px); }
+h3 { font-size: 23px; line-height: 1.2; letter-spacing: -.02em; margin: 0; }
+p { margin: 0; text-wrap: pretty; }
+.dim { color: var(--dim); }
+
+header { display: flex; align-items: center; gap: 12px; padding: 26px 0; font-weight: 700; font-size: 19px; }
+header .home { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+header img { width: 36px; height: 36px; }
+#lang { margin-left: auto; font: inherit; font-size: 15px; font-weight: 700; color: inherit; background: none; border: 1.5px solid var(--line); border-radius: 99px; padding: 3px 14px 5px; cursor: pointer; transition: border-color .2s; }
+#lang:hover { border-color: var(--amber); }
+.gh { display: inline-grid; place-items: center; width: 32px; height: 32px; color: inherit; transition: color .2s; }
+.gh:hover { color: var(--amber); }
+.gh svg { width: 21px; height: 21px; fill: currentColor; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.top { padding-top: clamp(26px, 6vh, 70px); }
+.top > p { margin-top: 22px; max-width: 34em; font-size: clamp(18px, 1.7vw, 21px); line-height: 1.5; }
+.cards { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 22px; margin-top: 44px; }
+.card { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; border: 1.5px solid var(--line); border-radius: 22px; padding: 30px; }
+.card.main { border-color: var(--ink); }
+.card h2 { font-size: clamp(27px, 3vw, 38px); }
+.card > p { max-width: 30em; }
+.card .get { margin-top: auto; }
+.card .meta { font-size: 15px; color: var(--dim); }
+.get { display: inline-flex; align-items: baseline; gap: 14px; background: var(--ink); color: var(--paper); text-decoration: none; padding: 15px 26px 17px; border-radius: 16px; font-weight: 700; font-size: 19px; transition: transform .2s, background .2s; }
+.get:hover { background: var(--amber); transform: translateY(-2px) rotate(-.6deg); }
+.get small { font-weight: 400; font-size: 15px; opacity: .78; }
+
+section { padding-top: clamp(84px, 13vh, 150px); }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px 64px; align-items: start; margin-top: 32px; }
+.row + .row { margin-top: 52px; }
+.row > div > p + p, .row h3 + p { margin-top: 10px; }
+.steps { margin: 0; padding: 0; list-style: none; counter-reset: n; }
+.steps li { counter-increment: n; padding: 10px 0 10px 48px; position: relative; }
+.steps li::before { content: counter(n); position: absolute; left: 0; top: 4px; font-weight: 800; font-size: 28px; color: var(--amber); line-height: 1.3; }
+h3 + .steps { margin-top: 10px; }
+.tag { display: inline-block; font-size: 14px; font-weight: 700; line-height: 1; padding: 5px 11px 7px; border-radius: 99px; background: var(--amber); color: var(--paper); margin-bottom: 12px; }
+code { font: 500 .86em ui-monospace, 'Cascadia Mono', Consolas, monospace; background: var(--line); border-radius: 6px; padding: 2px 7px; user-select: all; overflow-wrap: anywhere; }
+
+/* pictures: plain outlines, the thing to press in amber */
+.pic { display: block; width: 100%; height: auto; font-size: 17px; }
+.pic rect, .pic path, .pic line, .pic circle { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pic .soft { stroke: var(--line); }
+.pic .fill { fill: var(--line); stroke: none; }
+.pic .hit { fill: var(--amber); stroke: none; }
+.pic .sun { fill: var(--sun); stroke: none; }
+.pic .arrow { stroke: var(--amber); stroke-width: 2.6; }
+.pic text { fill: var(--ink); stroke: none; }
+.pic .b { font-weight: 700; }
+.pic .d { fill: var(--dim); font-size: 15px; }
+.pic .o { fill: var(--paper); font-weight: 700; }
+.pic .m { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 15px; }
+.pic .under { text-decoration: underline; text-decoration-color: var(--amber); text-decoration-thickness: 2px; text-underline-offset: 4px; font-weight: 700; }
+
+.help { margin: 36px 0 0; border-top: 1.5px solid var(--ink); }
+.help > div { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 8px 64px; padding: 24px 0 26px; border-bottom: 1px solid var(--line); }
+.help dt { font-weight: 700; font-size: clamp(20px, 2vw, 25px); line-height: 1.2; letter-spacing: -.02em; }
+.help dd { margin: 0; max-width: 35em; }
+footer { margin-top: 110px; padding-bottom: 36px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 34px; font-size: 15px; color: var(--dim); }
+
+@media (max-width: 800px) {
+  body { font-size: 17px; }
+  .in { width: min(1120px, 100% - 36px); }
+  header { padding: 18px 0; }
+  .cards, .row, .help > div { grid-template-columns: minmax(0, 1fr); }
+  .card { padding: 22px; }
+  footer { margin-top: 80px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } .get:hover { transform: none; } }
+</style>
+</head>
+<body>
+
+<div class="in">
+  <header>
+    <a class="home" href="index.html"><img src="icon.png" alt="" width="36" height="36"> CapyLoad</a>
+    <button type="button" id="lang" aria-label="Switch to English">EN</button>
+    <a class="gh" href="https://github.com/CodeForFee/CapyLoad" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span class="sr" data-en="Source code on GitHub">Mã nguồn trên GitHub</span></a>
+  </header>
+
+  <main>
+    <div class="top">
+      <h1 data-en="Get CapyLoad">Tải CapyLoad</h1>
+      <p data-en="Install the app first. Add the extension when you want to catch downloads and videos in the browser.">Cài ứng dụng trước. Muốn bắt lượt tải và video ngay trong trình duyệt thì thêm tiện ích.</p>
+
+      <div class="cards">
+        <article class="card main">
+          <h2 data-en="The app for Windows">Ứng dụng cho Windows</h2>
+          <p data-en="Windows 10 or 11, 64-bit. Free, no account. The extension comes inside it.">Windows 10 hoặc 11, 64-bit. Miễn phí, không cần tài khoản. Đã kèm sẵn tiện ích.</p>
+          <a class="get" id="get-app" href="https://github.com/CodeForFee/CapyLoad/releases/download/v0.2.7/CapyLoad_0.2.7_x64-setup.exe"><span data-en="Download the app">Tải ứng dụng</span> <small data-size="app">58 MB</small></a>
+          <p class="meta"><span data-en="Version">Phiên bản</span> <span data-version>0.2.7</span></p>
+        </article>
+        <article class="card">
+          <h2 data-en="The extension for Chrome and Edge">Tiện ích cho Chrome, Edge</h2>
+          <p data-en="Only if you want to keep the folder yourself. The copy inside the app updates along with it; this one does not.">Chỉ cần khi bạn muốn tự giữ thư mục. Bản trong ứng dụng tự cập nhật theo ứng dụng, bản này thì không.</p>
+          <a class="get" id="get-extension" href="files/CapyLoad-extension.zip" download><span data-en="Download the extension">Tải tiện ích</span> <small data-size="extension">38 KB</small></a>
+          <p class="meta">zip, <span data-en="version">phiên bản</span> <span data-version>0.2.7</span></p>
+        </article>
+      </div>
+    </div>
+
+    <section aria-labelledby="h-install">
+      <h2 id="h-install" data-en="Install the app">Cài ứng dụng</h2>
+      <div class="row">
+        <ol class="steps">
+          <li data-en="Open the file you just downloaded. If the browser hesitates, choose <b>Keep</b>.">Mở tệp vừa tải. Nếu trình duyệt còn ngập ngừng, chọn <b>Giữ lại</b>.</li>
+          <li data-en="Windows may warn you, because the installer has no code-signing certificate yet. Choose <b>More info</b>, then <b>Run anyway</b>.">Windows có thể cảnh báo vì bộ cài chưa có chứng chỉ ký số. Bấm <b>Thông tin thêm</b>, rồi <b>Vẫn chạy</b>.</li>
+          <li data-en="When it is installed, <b>open CapyLoad once</b>. That is what lets Chrome and Edge find it.">Cài xong, <b>mở CapyLoad lên một lần</b>. Nhờ vậy Chrome và Edge mới tìm thấy nó.</li>
+        </ol>
+        <svg class="pic" viewBox="0 0 480 300" aria-hidden="true">
+          <rect x="2" y="2" width="300" height="200" rx="14" class="soft"/>
+          <text x="24" y="42" class="b" data-en="Windows protected your PC">Windows đã bảo vệ PC</text>
+          <rect x="24" y="64" width="240" height="9" rx="4.5" class="fill"/><rect x="24" y="84" width="180" height="9" rx="4.5" class="fill"/>
+          <text x="24" y="132" class="under" data-en="More info">Thông tin thêm</text>
+          <path class="arrow" d="M84 150c0 62 26 96 80 102M153 243l12 9-11 10"/>
+          <rect x="178" y="98" width="300" height="200" rx="14" style="fill:var(--paper)"/>
+          <text x="200" y="138" class="b" data-en="Windows protected your PC">Windows đã bảo vệ PC</text>
+          <text x="200" y="170" class="m">CapyLoad_…setup.exe</text>
+          <rect x="200" y="188" width="200" height="9" rx="4.5" class="fill"/>
+          <rect x="200" y="232" width="122" height="42" rx="9" class="hit"/><text x="261" y="259" text-anchor="middle" class="o" data-en="Run anyway">Vẫn chạy</text>
+          <rect x="334" y="232" width="122" height="42" rx="9" class="soft"/><text x="395" y="259" text-anchor="middle" data-en="Don’t run">Không chạy</text>
+        </svg>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-ext">
+      <h2 id="h-ext" data-en="Add the extension">Thêm tiện ích</h2>
+      <div class="row">
+        <div>
+          <span class="tag" data-en="Recommended">Nên dùng</span>
+          <h3 data-en="The folder inside the app">Thư mục có sẵn trong ứng dụng</h3>
+          <ol class="steps">
+            <li data-en="In CapyLoad, go to <b>Settings</b>, find <b>Extension</b> and press <b>Open folder</b>.">Trong CapyLoad, vào <b>Cài đặt</b>, tìm dòng <b>Tiện ích</b>, bấm <b>Mở thư mục</b>.</li>
+            <li data-en="Click the address bar of that window and copy the path. You will paste it in a moment.">Bấm vào thanh địa chỉ của cửa sổ vừa mở rồi sao chép đường dẫn. Lát nữa dán vào.</li>
+          </ol>
+          <p class="dim" data-en="This copy updates with the app, so you only do it once.">Bản này tự cập nhật cùng ứng dụng, nên chỉ làm một lần.</p>
+        </div>
+        <svg class="pic" viewBox="0 0 480 210" aria-hidden="true">
+          <rect x="2" y="2" width="476" height="206" rx="16"/>
+          <text x="26" y="42" class="b" data-en="Settings">Cài đặt</text>
+          <line x1="2" y1="62" x2="478" y2="62" class="soft"/>
+          <rect x="26" y="84" width="150" height="10" rx="5" class="fill"/><rect x="408" y="78" width="46" height="24" rx="12" class="fill"/>
+          <line x1="26" y1="120" x2="454" y2="120" class="soft"/>
+          <text x="26" y="164" data-en="Chrome and Edge extension">Tiện ích Chrome, Edge</text>
+          <rect x="318" y="138" width="136" height="42" rx="9" class="hit"/><text x="386" y="165" text-anchor="middle" class="o" data-en="Open folder">Mở thư mục</text>
+        </svg>
+      </div>
+      <div class="row">
+        <div>
+          <h3 data-en="Or the zip file">Hoặc tệp zip</h3>
+          <ol class="steps">
+            <li data-en="Unpack the zip into a folder you will keep, such as Documents. The browser reads it there every time, so do not delete or move it.">Giải nén vào một thư mục để lâu dài, ví dụ trong Documents. Trình duyệt luôn đọc từ đó, nên đừng xóa hay dời đi.</li>
+            <li data-en="For a new version, download the zip again, replace everything in that same folder, then press the reload arrow on the CapyLoad card in the extensions page.">Có bản mới thì tải lại zip, chép đè vào đúng thư mục đó, rồi bấm mũi tên nạp lại ở ô CapyLoad trong trang tiện ích.</li>
+          </ol>
+        </div>
+        <svg class="pic" viewBox="0 0 480 170" aria-hidden="true">
+          <path d="M40 20h52l26 26v84a10 10 0 0 1-10 10H40a10 10 0 0 1-10-10V30a10 10 0 0 1 10-10ZM92 20v26h26"/><text x="74" y="104" text-anchor="middle" class="m">.zip</text>
+          <path class="arrow" d="M146 84h92M228 74l12 10-12 10"/>
+          <path d="M276 40a9 9 0 0 1 9-9h44l16 18h92a9 9 0 0 1 9 9v75a9 9 0 0 1-9 9H285a9 9 0 0 1-9-9Z"/>
+          <image href="icon.png" x="339" y="70" width="46" height="46"/>
+        </svg>
+      </div>
+      <div class="row">
+        <div>
+          <h3 data-en="Then, in the browser">Rồi trong trình duyệt</h3>
+          <ol class="steps">
+            <li data-en="Type <code>chrome://extensions</code> or <code>edge://extensions</code> into the address bar.">Gõ <code>chrome://extensions</code> hoặc <code>edge://extensions</code> vào thanh địa chỉ.</li>
+            <li data-en="Turn on <b>Developer mode</b> and leave it on. In Chrome it is at the top right, in Edge on the left.">Bật <b>Chế độ dành cho nhà phát triển</b> và cứ để bật. Ở Chrome nó nằm góc trên bên phải, ở Edge nằm bên trái.</li>
+            <li data-en="Press <b>Load unpacked</b> and choose the folder: paste the path you copied, or pick the one you unpacked.">Bấm <b>Tải tiện ích đã giải nén</b> rồi chọn thư mục: dán đường dẫn đã sao chép, hoặc chọn thư mục bạn vừa giải nén.</li>
+            <li data-en="Press the puzzle piece next to the address bar and pin CapyLoad.">Bấm hình mảnh ghép cạnh thanh địa chỉ rồi ghim CapyLoad.</li>
+          </ol>
+        </div>
+        <svg class="pic" viewBox="0 0 480 330" aria-hidden="true">
+          <rect x="2" y="2" width="476" height="326" rx="16"/>
+          <rect x="22" y="18" width="342" height="34" rx="17" class="fill"/><text x="42" y="41" class="m">chrome://extensions</text>
+          <path d="M390 30h8a6 6 0 1 1 12 0h8v9a6 6 0 1 1 0 12v5h-28Z" style="transform:translate(0,-6px)"/>
+          <path class="arrow" d="M442 30l10 10M452 24l6 6-9 9-6-6ZM444 38l-8 8"/>
+          <line x1="2" y1="68" x2="478" y2="68" class="soft"/>
+          <text x="384" y="108" text-anchor="end" data-en="Developer mode">Chế độ dành cho nhà phát triển</text>
+          <rect x="402" y="89" width="52" height="28" rx="14" class="hit"/><circle cx="440" cy="103" r="9" style="fill:var(--paper);stroke:none"/>
+          <rect x="26" y="136" width="238" height="44" rx="9" class="hit"/><text x="145" y="164" text-anchor="middle" class="o" data-en="Load unpacked">Tải tiện ích đã giải nén</text>
+          <rect x="26" y="206" width="260" height="96" rx="12" class="soft"/>
+          <image href="icon.png" x="42" y="224" width="44" height="44"/>
+          <text x="100" y="243" class="b">CapyLoad</text><rect x="100" y="256" width="120" height="9" rx="4.5" class="fill"/>
+          <rect x="226" y="270" width="40" height="20" rx="10" class="hit"/><circle cx="255" cy="280" r="6.5" style="fill:var(--paper);stroke:none"/>
+        </svg>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-first">
+      <h2 id="h-first" data-en="Your first download">Lượt tải đầu tiên</h2>
+      <div class="row">
+        <ol class="steps">
+          <li data-en="Copy any link, paste it into the bar at the bottom of CapyLoad and press <b>Enter</b>.">Sao chép một link bất kỳ, dán vào thanh ở đáy cửa sổ CapyLoad rồi nhấn <b>Enter</b>.</li>
+          <li data-en="With the extension, just download as usual in the browser: files from 512 KB up go to CapyLoad. Right-clicking a link works too.">Có tiện ích thì cứ tải như thường trong trình duyệt: tệp từ 512 KB trở lên sẽ sang CapyLoad. Bấm chuột phải vào link cũng được.</li>
+          <li data-en="On a video, point at it, press <b>Download</b> and choose a quality.">Gặp video thì rê chuột lên, bấm <b>Tải video</b> rồi chọn chất lượng.</li>
+        </ol>
+        <svg class="pic" viewBox="0 0 480 290" aria-hidden="true">
+          <rect x="2" y="2" width="476" height="286" rx="16"/>
+          <image href="icon.png" x="22" y="16" width="28" height="28"/><text x="60" y="36" class="b">CapyLoad</text>
+          <line x1="2" y1="58" x2="478" y2="58" class="soft"/>
+          <circle cx="50" cy="106" r="17" class="soft"/><path class="arrow" d="M50 89a17 17 0 1 1-16 23"/>
+          <rect x="86" y="92" width="200" height="10" rx="5" class="fill"/><rect x="86" y="114" width="110" height="8" rx="4" class="fill"/><text x="454" y="112" text-anchor="end" class="b">72%</text>
+          <line x1="26" y1="144" x2="454" y2="144" class="soft"/>
+          <circle cx="50" cy="178" r="17" class="soft"/><path class="arrow" d="M43 178l5 6 9-11"/>
+          <rect x="86" y="165" width="160" height="10" rx="5" class="fill"/><rect x="86" y="186" width="84" height="8" rx="4" class="fill"/>
+          <rect x="60" y="226" width="360" height="44" rx="22" style="fill:var(--paper);stroke:var(--amber);stroke-width:2.6"/>
+          <text x="84" y="254" class="d" data-en="Paste a link to download">Dán link để tải</text><circle cx="396" cy="248" r="15" class="hit"/><path d="M396 241v13M391 249l5 5 5-5" style="stroke:var(--paper)"/>
+        </svg>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-help">
+      <h2 id="h-help" data-en="Not connecting?">Không kết nối được?</h2>
+      <dl class="help">
+        <div><dt data-en="The extension says “CapyLoad not found”">Tiện ích báo “Chưa thấy CapyLoad”</dt><dd data-en="Open the CapyLoad window once, then press <b>Try again</b> in the extension. Do the same after reinstalling the app.">Mở cửa sổ CapyLoad lên một lần, rồi bấm <b>Thử lại</b> trong tiện ích. Cài lại ứng dụng thì cũng làm như vậy.</dd></div>
+        <div><dt data-en="The extension is gone or greyed out">Tiện ích biến mất hoặc bị mờ</dt><dd data-en="Check that Developer mode is still on, and that the folder you loaded is still where it was. If it moved, load it again.">Xem chế độ dành cho nhà phát triển còn bật không, và thư mục đã nạp còn nằm chỗ cũ không. Đã dời đi thì nạp lại.</dd></div>
+        <div><dt data-en="No bar on a video">Không thấy thanh tải trên video</dt><dd data-en="Reload the page. Then open the extension and check that <b>Bar on videos</b> is on. Video protected by DRM cannot be downloaded.">Tải lại trang. Rồi mở tiện ích, xem <b>Thanh tải trên video</b> có đang bật không. Video có DRM thì không tải được.</dd></div>
+        <div><dt data-en="The browser still downloads by itself">Trình duyệt vẫn tự tải</dt><dd data-en="Small files, sites you switched off, private windows and forms that send data stay with the browser. If CapyLoad does not answer, the browser finishes the job, so nothing is lost.">Tệp nhỏ, trang bạn đã tắt, cửa sổ ẩn danh và trang gửi biểu mẫu vẫn do trình duyệt lo. Nếu CapyLoad không trả lời, trình duyệt sẽ tải tiếp nên không mất gì.</dd></div>
+        <div><dt data-en="Another browser">Trình duyệt khác</dt><dd data-en="The extension supports Chrome and Edge. In any other browser, copy the link and paste it into CapyLoad.">Tiện ích hỗ trợ Chrome và Edge. Với trình duyệt khác, sao chép link rồi dán vào CapyLoad.</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <footer><a href="index.html">CapyLoad</a><span data-en="On its own it only contacts GitHub, to see if there is a new version.">Nó chỉ tự liên lạc với GitHub để xem có bản mới hay không.</span><a class="gh" href="https://github.com/CodeForFee/CapyLoad" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span class="sr" data-en="Source code on GitHub">Mã nguồn trên GitHub</span></a></footer>
+</div>
+
+<script>
+// Same language switch as index.html, sharing its stored choice.
+const TITLE = { vi: document.title, en: 'Get CapyLoad for Windows' };
+const texts = [...document.querySelectorAll('[data-en]')].map((el) => ({ el, vi: el.innerHTML, en: el.dataset.en }));
+const store = (v) => { try { return v ? localStorage.setItem('lang', v) : localStorage.getItem('lang'); } catch { return null; } };
+const asked = new URLSearchParams(location.search).get('lang');
+let lang = ['vi', 'en'].includes(asked) ? asked : store() ?? (navigator.language.startsWith('vi') ? 'vi' : 'en');
+function speak(l) {
+  lang = l;
+  for (const x of texts) x.el.innerHTML = x[l];
+  document.documentElement.lang = l;
+  document.title = TITLE[l];
+  const b = document.getElementById('lang');
+  b.textContent = l === 'vi' ? 'EN' : 'VI';
+  b.setAttribute('aria-label', l === 'vi' ? 'Switch to English' : 'Chuyển sang tiếng Việt');
+}
+document.getElementById('lang').onclick = () => { speak(lang === 'vi' ? 'en' : 'vi'); store(lang); };
+speak(lang);
+</script>
+</body>
+</html>

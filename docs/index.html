@@ -33,6 +33,12 @@ header img { width: 36px; height: 36px; }
 #lang { margin-left: auto; font: inherit; font-size: 15px; font-weight: 700; color: inherit; background: none; border: 1.5px solid var(--line); border-radius: 99px; padding: 3px 14px 5px; cursor: pointer; transition: border-color .2s; }
 #lang:hover { border-color: var(--amber); }
 header a { margin-left: 10px; font-weight: 500; font-size: 16px; }
+header .gh { margin-left: 0; }
+
+.gh { display: inline-grid; place-items: center; width: 32px; height: 32px; color: inherit; transition: color .2s; }
+.gh:hover { color: var(--amber); }
+.gh svg { width: 21px; height: 21px; fill: currentColor; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .hero { padding: clamp(40px, 9vh, 110px) 0 0; position: relative; }
 .mark { position: absolute; right: -10px; top: calc(clamp(40px, 9vh, 110px) + clamp(54px, 11.5vw, 168px) * 1.02); width: min(35vw, 420px); fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -95,10 +101,8 @@ section { padding-top: clamp(110px, 17vh, 200px); }
 .nots li { break-inside: avoid; padding: 11px 0; border-bottom: 1px solid var(--line); }
 
 .last { text-align: left; }
-.steps { margin: 44px 0 48px; padding: 0; list-style: none; counter-reset: n; max-width: 40em; }
-.steps li { counter-increment: n; padding: 12px 0 12px 54px; position: relative; }
-.steps li::before { content: counter(n); position: absolute; left: 0; top: 4px; font-weight: 800; font-size: 32px; color: var(--amber); line-height: 1.2; }
-footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap; gap: 8px 34px; font-size: 15px; color: var(--dim); }
+.last .text { margin: 28px 0 36px; max-width: 34em; }
+footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 34px; font-size: 15px; color: var(--dim); }
 
 /* the swimmer */
 .fur { fill: var(--paper); stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; } .dot { fill: var(--ink); } .mouth { fill: none; stroke: var(--ink); stroke-width: 5; stroke-linecap: round; }
@@ -138,7 +142,8 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
   <header>
     <img src="icon.png" alt="" width="36" height="36"> CapyLoad
     <button type="button" id="lang" aria-label="Switch to English">EN</button>
-    <a href="#tai" data-en="Download">Tải về</a>
+    <a href="download.html" target="_blank" rel="noopener" data-en="Download">Tải về</a>
+    <a class="gh" href="https://github.com/CodeForFee/CapyLoad" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span class="sr" data-en="Source code on GitHub">Mã nguồn trên GitHub</span></a>
   </header>
 
   <main>
@@ -153,7 +158,7 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
       <h1 data-en="Fast downloads <em>without a ripple</em>">Tải nhanh <em>mà vẫn bình thản</em></h1>
       <div class="lead">
         <p data-en="CapyLoad is a free download manager for Windows. It cuts a file up, swims many lanes at once, and puts it back together whole. You go make coffee.">CapyLoad là trình quản lý tải miễn phí cho Windows. Nó cắt file ra, bơi nhiều làn cùng lúc, rồi ghép lại nguyên vẹn. Còn bạn thì đi pha cà phê.</p>
-        <a class="get" href="#tai" data-en="Get it for Windows <small>free, 58 MB</small>">Tải cho Windows <small>miễn phí, 58 MB</small></a>
+        <a class="get" href="download.html" target="_blank" rel="noopener" data-en="Get it for Windows <small>free, 58 MB</small>">Tải cho Windows <small>miễn phí, 58 MB</small></a>
       </div>
       <figure class="shot">
         <div class="frame"><iframe id="app" title="CapyLoad" allow="clipboard-write"></iframe></div>
@@ -241,16 +246,12 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
 
     <section class="last" id="tai" aria-labelledby="h-get">
       <h2 id="h-get" data-en="Let it in the water">Mời nó xuống nước</h2>
-      <ol class="steps">
-        <li data-en="Get the installer for Windows 10 or 11, 64-bit.">Tải bộ cài cho Windows 10 hoặc 11, 64-bit.</li>
-        <li data-en="Windows may warn you, because the installer has no code-signing certificate yet. Choose <b>More info</b>, then <b>Run anyway</b>.">Windows có thể cảnh báo vì bộ cài chưa có chứng chỉ ký số. Bấm <b>Thông tin thêm</b>, rồi <b>Vẫn chạy</b>.</li>
-        <li data-en="Paste a link into the bar at the bottom. That is it.">Dán một link vào thanh ở đáy cửa sổ. Hết.</li>
-      </ol>
-      <a class="get" href="https://github.com/CodeForFee/CapyLoad/releases/latest" data-en="Download CapyLoad <small>from GitHub</small>">Tải CapyLoad <small>từ GitHub</small></a>
+      <p class="text" data-en="The app and the browser extension are on one page, with the first-time steps in pictures.">Ứng dụng và tiện ích trình duyệt nằm chung một trang, kèm hướng dẫn từng bước bằng hình cho lần cài đầu tiên.</p>
+      <a class="get" href="download.html" target="_blank" rel="noopener" data-en="Download CapyLoad">Tải CapyLoad</a>
     </section>
   </main>
 
-  <footer><span>CapyLoad</span><span data-en="Ships yt-dlp, FFmpeg and QuickJS under their own licences.">Dùng yt-dlp, FFmpeg và QuickJS, giữ nguyên giấy phép của họ.</span></footer>
+  <footer><span>CapyLoad</span><span data-en="Ships yt-dlp, FFmpeg and QuickJS under their own licences.">Dùng yt-dlp, FFmpeg và QuickJS, giữ nguyên giấy phép của họ.</span><a class="gh" href="https://github.com/CodeForFee/CapyLoad" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span class="sr" data-en="Source code on GitHub">Mã nguồn trên GitHub</span></a></footer>
 </div>
 
 <!-- Scrolling this page is a download: the capybara swims to the far side. -->

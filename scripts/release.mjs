@@ -1,12 +1,34 @@
 // Build a signed release: `pnpm release "what changed"`.
 // Version comes from Cargo.toml (workspace). Uploading is a separate, deliberate step: the command is printed.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..');
 const REPO = 'CodeForFee/CapyLoad';
+
+/** The download page with this release's version, sizes and installer link. Throws if the page no longer has a spot for one. */
+function downloadPage(html, { version, appBytes, extBytes }) {
+  const put = (re, value, count) => {
+    let n = 0;
+    html = html.replace(re, (_, before, after) => (n++, before + value + after));
+    if (n !== count) throw new Error(`download page: expected ${count} of ${re}, found ${n}`);
+  };
+  put(/(<a class="get" id="get-app" href=")[^"]*(")/g, `https://github.com/${REPO}/releases/download/v${version}/CapyLoad_${version}_x64-setup.exe`, 1);
+  put(/(<span data-version>)[^<]*(<)/g, version, 2);
+  // Sizes as Explorer shows them.
+  put(/(<small data-size="app">)[^<]*(<)/g, `${Math.round(appBytes / 1048576)} MB`, 1);
+  put(/(<small data-size="extension">)[^<]*(<)/g, `${Math.ceil(extBytes / 1024)} KB`, 1);
+  return html;
+}
+// Try it without building: node scripts/release.mjs --page <page.html> <version> <app bytes> <extension bytes>
+if (process.argv[2] === '--page') {
+  const [page, version, appBytes, extBytes] = process.argv.slice(3);
+  writeFileSync(1, downloadPage(readFileSync(page, 'utf8'), { version, appBytes: +appBytes, extBytes: +extBytes }));
+  process.exit();
+}
+
 const version = readFileSync(join(root, 'Cargo.toml'), 'utf8').match(/^version = "([^"]+)"/m)[1];
 const notes = process.argv[2] ?? '';
 const key = join(homedir(), '.tauri', 'capyload.key');
@@ -61,4 +83,12 @@ const zip = join(dir, `CapyLoad-extension-${version}.zip`);
 rmSync(zip, { force: true });
 const tar = spawnSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-cf', zip, '-C', join(root, 'extension'), ...readdirSync(join(root, 'extension'))], { stdio: 'inherit' });
 if (tar.status !== 0) process.exit(tar.status ?? 1);
+
+// The site serves the extension itself and links straight to this release's installer.
+const page = join(root, 'docs', 'download.html');
+writeFileSync(page, downloadPage(readFileSync(page, 'utf8'), { version, appBytes: statSync(join(dir, name)).size, extBytes: statSync(zip).size }));
+mkdirSync(join(root, 'docs', 'files'), { recursive: true });
+copyFileSync(zip, join(root, 'docs', 'files', 'CapyLoad-extension.zip'));
+
 console.log(`\nReady in ${dir}\nPublish with:\n  gh release create v${version} "${join(dir, name)}" "${join(dir, 'latest.json')}" "${zip}" --repo ${REPO} --title "CapyLoad ${version}" --notes "${notes}"`);
+console.log('\nThen, only once that release is published: commit and push docs/. The download page now links to its installer, which does not exist before that.');
