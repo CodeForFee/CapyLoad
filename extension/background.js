@@ -1,7 +1,7 @@
-importScripts('i18n.js');
+importScripts('i18n.js', 'media.js');
 
 const HOST = 'app.capyload.host';
-const DEFAULTS = { on: true, minKB: 512, skipExt: 'crx torrent', skipHosts: [] };
+const DEFAULTS = { on: true, tag: true, minKB: 512, skipExt: 'crx torrent', skipHosts: [] };
 const KEEP = new Set(['cookie', 'referer', 'user-agent', 'authorization', 'origin', 'accept-language']);
 
 const options = async () => ({ ...DEFAULTS, ...(await chrome.storage.local.get(Object.keys(DEFAULTS))) });
@@ -74,18 +74,16 @@ async function caught() {
 }
 async function count(tabId) {
   const key = `tab${tabId}`;
-  const n = ((await chrome.storage.session.get(key))[key] ?? []).length;
+  const n = ((await chrome.storage.session.get(key))[key] ?? []).filter(plan).length;
   chrome.action.setBadgeText({ tabId, text: n ? String(n) : '' }).catch(() => {});
 }
 
 // ---- Media on the page.
-const STREAM = /mpegurl|dash\+xml/i;
 async function remember(tabId, m) {
   const key = `tab${tabId}`;
-  const list = (await chrome.storage.session.get(key))[key] ?? [];
-  if (list.some((x) => x.url === m.url)) return;
-  list.push(m);
-  await chrome.storage.session.set({ [key]: list.slice(-30) });
+  const next = merge((await chrome.storage.session.get(key))[key] ?? [], m);
+  if (!next) return;
+  await chrome.storage.session.set({ [key]: next });
   count(tabId);
 }
 // Two quick writes must not overwrite each other.
@@ -94,14 +92,8 @@ chrome.webRequest.onHeadersReceived.addListener(
   (d) => {
     if (d.tabId < 0 || d.incognito || d.statusCode >= 300) return;
     const h = Object.fromEntries(d.responseHeaders.map((x) => [x.name.toLowerCase(), x.value ?? '']));
-    const type = h['content-type'] ?? '';
-    const path = new URL(d.url).pathname;
-    const stream = STREAM.test(type) || /\.(m3u8|mpd)$/i.test(path);
-    const total = Number(h['content-range']?.split('/')[1] || h['content-length'] || 0);
-    // Segments of a stream are useless one by one.
-    const file = /^(video|audio)\//i.test(type) && !/\.(ts|m4s|cmfv|cmfa|aac)$/i.test(path) && !/mp2t/i.test(type) && total > 1e6;
-    if (!stream && !file) return;
-    const m = { url: d.url, type: type.split(';')[0], total: stream ? 0 : total, stream, name: path.split('/').pop(), kind: stream ? (/dash/i.test(type) || /\.mpd$/i.test(path) ? 'site' : 'hls') : 'http' };
+    const m = identify(d.url, h['content-type'] ?? '', h['content-length'], h['content-range']);
+    if (!m) return;
     chain = chain.then(() => remember(d.tabId, m)).catch(() => {});
   },
   { urls: ['http://*/*', 'https://*/*'], types: ['media', 'xmlhttprequest', 'other', 'object'] },
@@ -117,12 +109,71 @@ chrome.webRequest.onBeforeRequest.addListener(
 );
 chrome.tabs.onRemoved.addListener((id) => chrome.storage.session.remove(`tab${id}`));
 
+/** An app too old to join sound must not save a silent video: it does not know `pair`, so it gets the page instead. */
+async function media(m) {
+  if (!m.audio) return send({ cmd: 'add', ...m });
+  const r = await send({ cmd: 'pair', ...m });
+  return !r.ok && r.error === 'unknown command' && m.page ? send({ cmd: 'add', url: m.page, kind: 'site', html: true }) : r;
+}
+
+const origin = (sender) => [['Referer', sender.url ?? ''], ['User-Agent', navigator.userAgent]].filter(([, v]) => v);
+
+// ---- The tag on the video.
+async function tagConfig(tab) {
+  const o = await options();
+  await loadWords((await chrome.storage.local.get('lang')).lang);
+  const keys = ['tagGet', 'tagHide', 'tagPip', 'pick', 'looking', 'sent', 'notSent', 'noVideo', 'noAppShort', 'secVideo', 'secAudio', 'secSubs', 'best', 'original', 'mobile', 'autoSub', 'back'];
+  const words = Object.fromEntries(keys.map((k) => [k, tr(k)]));
+  return { on: !tab.incognito && o.on && o.tag && !o.skipHosts.includes(hostOf(tab.url)), words };
+}
+
+/** Qualities for one video: from its page when the app can read it, otherwise from what the player fetched. */
+async function offer(tab, m) {
+  const key = `tab${tab.id}`;
+  const x = match((await chrome.storage.session.get(key))[key] ?? [], m);
+  let title = tab.title ?? '';
+  const ofPage = async (url) => {
+    const r = await send({ cmd: 'formats', url });
+    const plain = { height: 0, send: { url, kind: 'site' } };
+    if (!r.ok) return r.error === 'unknown command' ? [plain] : [];
+    title = r.title;
+    const site = (format) => ({ url, kind: 'site', format });
+    return [
+      ...(r.formats.length ? r.formats.map((f) => ({ height: f.label, fps: f.fps, ext: f.ext, size: f.size, send: site(f.format) })) : [plain]),
+      ...r.audio.map((a) => ({ group: 'audio', ext: a.ext, kbps: a.kbps, size: a.size, send: site(a.format) })),
+      ...r.subs.map((x) => ({ group: 'subs', name: x.name, auto: x.auto, ext: 'srt', send: site(x.format) })),
+    ];
+  };
+  const ofEntry = async () => {
+    if (x?.kind !== 'hls') return x ? choices(x) : [];
+    const text = await fetch(x.url).then((r) => (r.ok ? r.text() : ''), () => '');
+    const send = { url: x.url, kind: 'hls', name: (tab.title || '').slice(0, 120) || null };
+    const list = variants(text).map((v) => ({ height: v.height, send: { ...send, format: v.format } }));
+    return list.length ? list : [{ height: 0, send }];
+  };
+  try {
+    const page = x?.page ?? m.page;
+    let options = isHttp(page) ? await ofPage(page) : [];
+    if (!options.length) options = await ofEntry();
+    if (!options.length && m.href !== page && isHttp(m.href)) options = await ofPage(m.href);
+    return options.length ? { ok: true, title, options } : { ok: false, error: 'noVideo' };
+  } catch {
+    return { ok: false, error: 'noAppShort' };
+  }
+}
+
 // ---- Popup and menus.
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
   const job =
     m.cmd === 'media'
-      ? send({ cmd: 'add', url: m.url, kind: m.kind, name: m.name, headers: seen.get(m.url)?.headers ?? m.headers ?? [], html: true })
+      ? isHttp(m.url)
+        ? media({ media: true, url: m.url, audio: m.audio, page: m.page, kind: m.kind, name: m.name, format: m.format ?? '', headers: seen.get(m.url)?.headers ?? m.headers ?? origin(sender), html: true })
+        : Promise.reject(new Error('not a web link'))
+      : m.cmd === 'choices' && sender.tab
+        ? offer(sender.tab, m)
+      : m.cmd === 'tag' && sender.tab
+        ? tagConfig(sender.tab)
       : m.cmd === 'ping' || m.cmd === 'show'
         ? send({ cmd: m.cmd })
         : m.cmd === 'all'

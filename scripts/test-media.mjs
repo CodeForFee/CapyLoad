@@ -1,0 +1,68 @@
+// `node scripts/test-media.mjs`: the extension's media rules, with track names seen on real pages.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import vm from 'node:vm';
+
+const ctx = vm.createContext({ URL, atob });
+vm.runInContext(readFileSync(join(import.meta.dirname, '..', 'extension', 'media.js'), 'utf8'), ctx);
+const { identify, merge, plan, match, variants, choices } = ctx;
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+const fb = (tag, id, extra = '') =>
+  `https://video.fsgn2-1.fna.fbcdn.net/o1/v/t2/f2/m366/AQPk.mp4?_nc_cat=1&efg=${encodeURIComponent(Buffer.from(JSON.stringify({ vencode_tag: tag, xpv_asset_id: id, duration_s: 44 })).toString('base64'))}&oh=SIG${extra}`;
+const see = (urls) => urls.reduce((l, u) => merge(l, identify(u, 'video/mp4', '100000', null) ?? assert.fail(u)) ?? l, []);
+
+// Pieces of one Facebook video become one entry with whole-track addresses.
+let l = see([
+  fb('dash_vp9-basic-gen2_360p', 7, '&bytestart=0&byteend=999'),
+  fb('dash_vp9-basic-gen2_360p', 7, '&bytestart=1000&byteend=1999'),
+  fb('dash_v3_426_crf_23_main_3.0_frag_2_audio', 7, '&bytestart=0&byteend=99'),
+  fb('dash_vp9-basic-gen2_1080p', 7, '&bytestart=5000&byteend=5999'),
+  fb('dash_vp9-basic-gen2_720p', 7, '&bytestart=5000&byteend=5999'),
+]);
+assert.equal(l.length, 1);
+let p = plan(l[0]);
+assert.equal(p.height, 1080);
+assert.ok(!/bytestart|byteend/.test(p.url + p.audio) && /oh=SIG/.test(p.url) && p.audio !== p.url);
+
+// Half a video is never offered; a progressive file is complete on its own.
+assert.equal(plan(see([fb('dash_vp9-basic-gen2_720p', 8)])[0]), null);
+assert.equal(plan(see([fb('dash_ln_heaac_vbr3_audio', 8)])[0]), null);
+p = plan(see([fb('xpv_progressive.FACEBOOK..C3.1080.compressed_source', 9)])[0]);
+assert.ok(p.url && !p.audio);
+// Picture plus sound beats a progressive file of unknown size.
+p = plan(see([fb('xpv_progressive.FACEBOOK..C3.400.sve_sd', 9), fb('dash_vp9-basic-gen2_720p', 9), fb('dash_x_audio', 9)])[0]);
+assert.equal(p.height, 720);
+// Two videos stay two, newest first.
+l = see([fb('xpv_progressive.a', 1), fb('xpv_progressive.a', 2)]);
+assert.deepEqual(plain(l.map((x) => x.id)), ['2', '1']);
+
+// A named post video can be fetched by its page, even when only half of it was seen.
+const post = (tag, id, v) => fb(tag, id).replace(/efg=[^&]*/, `efg=${encodeURIComponent(Buffer.from(JSON.stringify({ vencode_tag: tag, xpv_asset_id: id, video_id: v })).toString('base64'))}`);
+p = plan(see([post('dash_vp9_360p', 5, 1195289147628387)])[0]);
+assert.deepEqual(plain(p), { url: 'https://www.facebook.com/watch/?v=1195289147628387', kind: 'site' });
+p = plan(see([fb('dash_x_audio', 5), post('dash_vp9_360p', 5, 77)])[0]);
+assert.ok(p.audio && p.kind === 'http' && p.page.endsWith('?v=77'));
+assert.equal(plan(see([post('dash_vp9_360p', 6, 'x&y')])[0]), null);
+
+// The video element is matched to what was captured, and only when there is no doubt.
+l = see([fb('dash_vp9_360p', 5), fb('dash_vp9_1080p', 5), fb('dash_x_audio', 5)]);
+assert.equal(match(l, { src: 'blob:x', seconds: 44.2 }).id, '5');
+assert.equal(match(l, { src: 'blob:x', seconds: 20 }), null);
+assert.equal(match(see([fb('xpv_progressive.a', 1), fb('xpv_progressive.a', 2)]), { src: 'blob:x', seconds: 44 }), null);
+assert.deepEqual(plain(choices(l[0]).map((c) => [c.height, !!c.send.audio])), [[1080, true], [360, true]]);
+assert.deepEqual(plain(variants('#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360\na\n#EXT-X-STREAM-INF:RESOLUTION=1080x1920\nb')), [{ height: 1080, format: '1920' }, { height: 360, format: '360' }]);
+
+// Everything else.
+assert.equal(identify('https://r1.googlevideo.com/videoplayback?itag=1', 'video/mp4', '9000000', null), null);
+assert.equal(identify('https://x.fbcdn.net/a.mp4', 'video/mp4', '9000000', null), null);
+assert.equal(identify('https://h/seg-1.m4s', 'video/mp4', '9000000', null), null);
+assert.equal(identify('https://h/a.mp4', 'video/mp4', '900', null), null);
+assert.equal(identify('https://h/a.mp4', 'video/mp4', '65536', 'bytes 0-65535/9000000').total, 9000000);
+assert.equal(identify('https://h/live.m3u8?t=1', 'text/plain', '9', null).kind, 'hls');
+assert.equal(identify('https://h/v', 'application/dash+xml', '9', null).kind, 'site');
+assert.equal(identify('https://h/page.html', 'text/html', '9', null), null);
+const one = identify('https://h/a.mp4?token=1', 'video/mp4', '9000000', null);
+assert.equal(merge([one], identify('https://h/a.mp4?token=2', 'video/mp4', '9000000', null)), null);
+console.log('media rules ok');

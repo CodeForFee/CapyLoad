@@ -3,9 +3,9 @@
 //! Chrome starts this same exe with `chrome-extension://<id>/` as an argument and talks to it over
 //! stdio. That short-lived process relays one message to the running app through a named pipe that
 //! only the current Windows user may open.
-use capy_engine::link::Kind;
+use capy_engine::link::{self, Kind};
 use capy_engine::queue::{Add, Manager};
-use capy_engine::{filename, http};
+use capy_engine::{filename, http, site};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
@@ -84,6 +84,12 @@ struct Msg {
     size: Option<u64>,
     html: bool,
     kind: Option<Kind>,
+    audio: Option<String>,
+    /// Found while a page was playing it, so it may be only a piece.
+    media: bool,
+    /// The post this media belongs to: best quality when the post is public.
+    page: Option<String>,
+    format: String,
 }
 
 #[derive(Serialize)]
@@ -92,11 +98,13 @@ struct Reply {
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
     version: &'static str,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    choices: Option<site::Choices>,
 }
 
 impl From<Result<(), String>> for Reply {
     fn from(r: Result<(), String>) -> Self {
-        Reply { ok: r.is_ok(), error: r.err(), version: env!("CARGO_PKG_VERSION") }
+        Reply { ok: r.is_ok(), error: r.err(), version: env!("CARGO_PKG_VERSION"), choices: None }
     }
 }
 
@@ -120,17 +128,44 @@ async fn handle(app: &tauri::AppHandle, raw: &[u8]) -> Reply {
             crate::show(app);
             if n == 0 { Err("no usable links".into()) } else { Ok(()) }
         }
-        "add" => add(&mgr, m).await,
+        "add" | "pair" => add(&mgr, m).await,
+        "formats" => match formats(&mgr, &m.url).await {
+            Ok(c) => return Reply { choices: Some(c), ..Ok(()).into() },
+            Err(e) => Err(e),
+        },
         _ => Err("unknown command".into()),
     }
     .into()
 }
 
+async fn formats(mgr: &Arc<Manager>, page: &str) -> Result<site::Choices, String> {
+    let l = link::parse(page).map_err(|e| e.to_string())?;
+    if !l.url.starts_with("http") {
+        return Err("not a web page".into());
+    }
+    let mut req = http::Request::new(&l.url, "");
+    req.proxy = Some(mgr.settings().proxy).filter(|p| !p.is_empty());
+    let mgr = mgr.clone();
+    // Its own task: giving up waiting must not cut off a yt-dlp update half way.
+    let look = tokio::spawn(async move { site::choices(&mgr.tools, &req).await });
+    match tokio::time::timeout(Duration::from_secs(25), look).await {
+        Ok(Ok(r)) => r.map_err(|e| e.to_string()),
+        _ => Err("timeout".into()),
+    }
+}
+
 /// The browser gives up its own download only after this succeeds, so prove the link works first:
 /// one-time links and pages behind extra checks stay with the browser.
 async fn add(mgr: &Arc<Manager>, m: Msg) -> Result<(), String> {
+    if let Some(page) = m.page.clone().filter(|p| link::parse(p).is_ok_and(|l| l.kind == Kind::Site)) {
+        // Private posts fail here, and what the browser itself was playing is used instead.
+        if formats(mgr, &page).await.is_ok() {
+            let add = Add { url: page, kind: Some(Kind::Site), ..Add::default() };
+            return mgr.add(add).map(drop).map_err(|e| e.to_string());
+        }
+    }
     if m.kind.is_some_and(|k| k != Kind::Http) {
-        let add = Add { url: m.url, kind: m.kind, headers: clean(m.headers), name: m.name, ..Add::default() };
+        let add = Add { url: m.url, kind: m.kind, headers: clean(m.headers), name: m.name, format: m.format, ..Add::default() };
         return mgr.add(add).map(drop).map_err(|e| e.to_string());
     }
     let mut req = http::Request::new(&m.url, "");
@@ -147,8 +182,15 @@ async fn add(mgr: &Arc<Manager>, m: Msg) -> Result<(), String> {
     if !m.html && p.mime.as_deref().is_some_and(|t| t.starts_with("text/html")) {
         return Err("server sent a web page instead of the file".into());
     }
+    if m.media {
+        for url in std::iter::once(&m.url).chain(&m.audio) {
+            if http::is_fragment(&c[0], url).await.map_err(|e| e.to_string())? {
+                return Err("this is only a piece of a video".into());
+            }
+        }
+    }
     let name = m.name.map(|n| filename::sanitize(&n));
-    mgr.add(Add { url: m.url, headers: req.headers, name, ..Add::default() }).map_err(|e| e.to_string())?;
+    mgr.add(Add { url: m.url, audio: m.audio, headers: req.headers, name, ..Add::default() }).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -209,7 +251,7 @@ pub async fn serve(app: tauri::AppHandle) {
                 let _ = pipe.read_u8().await;
                 io::Result::Ok(())
             };
-            let _ = tokio::time::timeout(Duration::from_secs(15), work).await;
+            let _ = tokio::time::timeout(Duration::from_secs(40), work).await;
         });
     }
 }

@@ -50,7 +50,7 @@ pub struct Entry {
 
 fn selector(format: &str) -> String {
     match format {
-        "audio" => "ba/b".into(),
+        "audio" | "mp3" => "ba/b".into(),
         h if h.parse::<u32>().is_ok() => format!("bv*[height<={h}]+ba/b[height<={h}]/b"),
         _ => "bv*+ba/b".into(),
     }
@@ -127,6 +127,109 @@ pub async fn list(tools: &Tools, req: &Request) -> Result<Vec<Entry>, Error> {
     })
 }
 
+/// What a page's video can be downloaded as. `format` is what to pass back.
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct Choices {
+    pub title: String,
+    pub formats: Vec<Choice>,
+    pub audio: Vec<Sound>,
+    pub subs: Vec<Sub>,
+}
+
+/// `label` is the size as people say it: a tall video's short side.
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct Choice {
+    pub format: String,
+    pub label: u64,
+    pub fps: u64,
+    pub ext: String,
+    pub size: u64,
+}
+
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct Sound {
+    pub format: &'static str,
+    pub ext: String,
+    pub kbps: u64,
+    pub size: u64,
+}
+
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct Sub {
+    pub format: String,
+    pub name: String,
+    pub auto: bool,
+}
+
+pub async fn choices(tools: &Tools, req: &Request) -> Result<Choices, Error> {
+    let out = extract(tools, req, &["-J", "--no-playlist"], &CancellationToken::new()).await?;
+    let v: serde_json::Value = serde_json::from_slice(&out).map_err(|e| Error::Other(e.to_string()))?;
+    offered(&v).ok_or_else(|| Error::Other("no video on this page".into()))
+}
+
+fn offered(v: &serde_json::Value) -> Option<Choices> {
+    let all = v["formats"].as_array().filter(|a| !a.is_empty())?;
+    let seconds = v["duration"].as_f64().unwrap_or(0.0);
+    let size = |f: &serde_json::Value| {
+        let guess = || f["tbr"].as_f64().map(|kbps| kbps * 125.0 * seconds);
+        f["filesize"].as_f64().or(f["filesize_approx"].as_f64()).or_else(guess).unwrap_or(0.0) as u64
+    };
+    let ext = |f: &serde_json::Value| f["ext"].as_str().unwrap_or("mp4").to_string();
+    // Sorted by yt-dlp, worst first, with the same rules as the download.
+    let sound = all.iter().rev().find(|f| f["vcodec"] == "none" && f["acodec"].as_str().is_some_and(|a| a != "none"));
+    let mut by: BTreeMap<u64, (u64, &serde_json::Value)> = BTreeMap::new();
+    for f in all.iter().filter(|f| f["vcodec"] != "none") {
+        if let Some(h) = f["height"].as_u64() {
+            let label = f["width"].as_u64().map_or(h, |w| w.min(h));
+            let limit = by.get(&label).map_or(h, |b| b.0.max(h));
+            by.insert(label, (limit, f));
+        }
+    }
+    let formats = by.into_iter().rev().map(|(label, (limit, f))| {
+        let join = sound.filter(|_| f["acodec"] == "none");
+        let total = size(f) + join.map_or(0, &size);
+        Choice {
+            format: limit.to_string(),
+            label,
+            fps: f["fps"].as_f64().unwrap_or(0.0).round() as u64,
+            ext: join.map_or(ext(f), |s| container(&[&ext(f), &ext(s)])),
+            // Half a size would mislead.
+            size: if size(f) == 0 { 0 } else { total },
+        }
+    });
+    let mut audio = Vec::new();
+    if let Some(s) = sound {
+        let kbps = s["abr"].as_f64().or(s["tbr"].as_f64()).unwrap_or(0.0).round() as u64;
+        audio.push(Sound { format: "audio", ext: ext(s), kbps, size: size(s) });
+    }
+    if sound.is_some() || all.iter().any(|f| f["acodec"] != "none") {
+        audio.push(Sound { format: "mp3", ext: "mp3".into(), kbps: 0, size: 0 });
+    }
+    let list = |k: &str| v[k].as_object().cloned().unwrap_or_default();
+    let (made, auto) = (list("subtitles"), list("automatic_captions"));
+    let one = |(lang, tracks): (&String, &serde_json::Value), auto: bool| {
+        let name = tracks[0]["name"].as_str().unwrap_or(lang).to_string();
+        is_lang(lang).then(|| Sub { format: format!("sub:{lang}"), name, auto })
+    };
+    let mut subs: Vec<Sub> = made.iter().filter(|(l, _)| *l != "live_chat").filter_map(|e| one(e, false)).take(30).collect();
+    subs.extend(auto.iter().filter(|(l, _)| ["vi", "en"].contains(&l.as_str()) && !made.contains_key(*l)).filter_map(|e| one(e, true)));
+    Some(Choices { title: v["title"].as_str().unwrap_or("").into(), formats: formats.collect(), audio, subs })
+}
+
+/// Goes into a yt-dlp option that reads regular expressions.
+fn is_lang(l: &str) -> bool {
+    (1..=24).contains(&l.len()) && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+fn container(exts: &[&str]) -> String {
+    match exts {
+        [one] => (*one).into(),
+        ["mp4", "m4a"] => "mp4".into(),
+        ["webm", "webm"] => "webm".into(),
+        _ => "mkv".into(),
+    }
+}
+
 pub async fn download(
     req: &Request,
     format: &str,
@@ -135,12 +238,16 @@ pub async fn download(
     st: &Arc<Stats>,
     cancel: &CancellationToken,
 ) -> Result<PathBuf, Error> {
+    let lang = format.strip_prefix("sub:");
+    if lang.is_some_and(|l| !is_lang(l)) {
+        return Err(Error::Other("unknown subtitle language".into()));
+    }
     let out = extract(tools, req, &["-J", "--no-playlist", "-f", &selector(format)], cancel).await?;
     let info: Info = serde_json::from_slice(&out).map_err(|e| Error::Other(format!("yt-dlp: {e}")))?;
 
     let mut dir = req.dir.clone();
     if req.categorize {
-        dir.push(if format == "audio" { "Music" } else { "Video" });
+        dir.push(if matches!(format, "audio" | "mp3") { "Music" } else { "Video" });
     }
     std::fs::create_dir_all(&dir)?;
     let dir = std::path::absolute(dir)?;
@@ -149,23 +256,35 @@ pub async fn download(
         Some(n) => Path::new(n).file_stem().unwrap_or_default().to_string_lossy().into_owned(),
         None => filename::sanitize(&info.title),
     };
+    let stem = short(&stem);
     let formats = if info.requested_formats.is_empty() { vec![info.one.clone()] } else { info.requested_formats.clone() };
     let ext = |f: &Format| f.kind.clone().unwrap_or_else(|| info.ext.clone());
-    let container = match formats.iter().map(&ext).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [one] => one.to_string(),
-        ["mp4", "m4a"] => "mp4".into(),
-        ["webm", "webm"] => "webm".into(),
-        _ => "mkv".into(),
-    };
+    let exts: Vec<String> = formats.iter().map(&ext).collect();
+    let container = container(&exts.iter().map(String::as_str).collect::<Vec<_>>());
     let target = dir.join(filename::sanitize(&format!("{stem}.{container}")));
     *st.path.lock().unwrap() = Some(target.clone());
     let _awake = platform::KeepAwake::new();
-    if formats.len() > 1 {
+    if let Some(lang) = lang {
+        // An earlier download of the same language names it already.
+        let stem = stem.strip_suffix(&format!(".{lang}")).unwrap_or(&stem);
+        let fin = dir.join(format!("{stem}.{lang}.srt"));
+        *st.path.lock().unwrap() = Some(fin.clone());
+        let mut c = ytdlp(tools, req)?;
+        c.args(["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", lang, "--convert-subs", "srt", "--no-playlist", "-o"]);
+        c.arg(output_template(&dir.join(stem)));
+        run_json(c, &req.urls[0], cancel).await?;
+        if !fin.is_file() {
+            return Err(Error::Other("no subtitles in this language".into()));
+        }
+        finish(&fin, &req.urls[0], st)?;
+        return Ok(fin);
+    }
+    if formats.len() > 1 || format == "mp3" {
         tools.ffmpeg()?; // before spending any bandwidth
     }
 
     let plain = formats.iter().all(|f| matches!(f.protocol.as_deref(), Some("http" | "https")) && f.url.is_some());
-    let fin = if plain {
+    let mut fin = if plain {
         let mut jobs = Vec::new();
         for f in &formats {
             let mut r = Request::new(f.url.clone().unwrap(), &dir);
@@ -177,29 +296,16 @@ pub async fn download(
             r.name = Some(filename::sanitize(&format!("{stem}.f{id}.{}", ext(f))));
             jobs.push((r, Arc::new(Stats::default())));
         }
-        let total = sum_into(st, &jobs);
-        let work = async {
-            let (a, b) = tokio::join!(
-                http::download(&jobs[0].0, &jobs[0].1, cancel),
-                async { match jobs.get(1) { Some(j) => http::download(&j.0, &j.1, cancel).await.map(Some), None => Ok(None) } },
-            );
-            Ok::<_, Error>((a?, b?))
-        };
-        let parts = tokio::select! { r = work => r?, _ = total => unreachable!("never ends") };
-        let files: Vec<PathBuf> = std::iter::once(parts.0).chain(parts.1).collect();
-        let fin = filename::unique(&target);
-        if files.len() > 1 {
-            tools.mux(&files, &fin).await?;
-            for f in &files {
-                let _ = std::fs::remove_file(f);
-            }
-        } else {
-            std::fs::rename(&files[0], &fin)?;
-        }
-        fin
+        fetch(jobs, &target, tools, st, cancel).await?
     } else {
         delegate(req, format, tools, &filename::unique(&target), st, cancel).await?
     };
+    if format == "mp3" {
+        let out = filename::unique(&dir.join(format!("{stem}.mp3")));
+        tools.mp3(&fin, &out).await?;
+        let _ = std::fs::remove_file(&fin);
+        fin = out;
+    }
     if subs {
         // Missing subtitles must not fail a finished video.
         let mut c = ytdlp(tools, req)?;
@@ -207,17 +313,102 @@ pub async fn download(
         c.arg(output_template(&fin.with_extension("")));
         let _ = run_json(c, &req.urls[0], cancel).await;
     }
-    let _ = platform::mark_of_the_web(&fin, &req.urls[0]);
-    let size = fin.metadata()?.len();
-    st.done.store(size, Relaxed);
-    st.total.store(size, Relaxed);
-    *st.path.lock().unwrap() = Some(fin.clone());
+    finish(&fin, &req.urls[0], st)?;
     Ok(fin)
+}
+
+/// Room for `.f137.mp4`: cut later, both tracks of a long title would get the same name.
+fn short(stem: &str) -> String {
+    let mut units = 0;
+    let fits = |c: &char| {
+        units += c.len_utf16();
+        units <= 150
+    };
+    let s: String = stem.chars().take_while(fits).collect();
+    s.trim_end_matches(['.', ' ']).into()
 }
 
 /// '%' starts a field in yt-dlp's output template.
 fn output_template(stem: &Path) -> String {
     format!("{}.%(ext)s", stem.display().to_string().replace('%', "%%"))
+}
+
+/// Fetch one or two tracks at full speed and, if there are two, join them.
+async fn fetch(
+    jobs: Vec<(Request, Arc<Stats>)>,
+    target: &Path,
+    tools: &Tools,
+    st: &Arc<Stats>,
+    cancel: &CancellationToken,
+) -> Result<PathBuf, Error> {
+    let total = sum_into(st, &jobs);
+    let work = async {
+        let second = async {
+            match jobs.get(1) {
+                Some(j) => http::download(&j.0, &j.1, cancel).await.map(Some),
+                None => Ok(None),
+            }
+        };
+        let (a, b) = tokio::join!(http::download(&jobs[0].0, &jobs[0].1, cancel), second);
+        Ok::<_, Error>((a?, b?))
+    };
+    let parts = tokio::select! { r = work => r?, _ = total => unreachable!("never ends") };
+    let files: Vec<PathBuf> = std::iter::once(parts.0).chain(parts.1).collect();
+    let mut fin = filename::unique(target);
+    if files.len() == 1 {
+        std::fs::rename(&files[0], &fin)?;
+        return Ok(fin);
+    }
+    if tools.mux(&files, &fin).await.is_err() {
+        // Not every codec fits every container; Matroska takes them all.
+        fin = filename::unique(&target.with_extension("mkv"));
+        tools.mux(&files, &fin).await?;
+    }
+    for f in &files {
+        let _ = std::fs::remove_file(f);
+    }
+    Ok(fin)
+}
+
+/// Picture and sound from two addresses (how social sites deliver video), joined into one file.
+pub async fn pair(
+    req: &Request,
+    audio: &str,
+    tools: &Tools,
+    st: &Arc<Stats>,
+    cancel: &CancellationToken,
+) -> Result<PathBuf, Error> {
+    tools.ffmpeg()?; // before spending any bandwidth
+    let mut dir = req.dir.clone();
+    if req.categorize {
+        dir.push("Video");
+    }
+    std::fs::create_dir_all(&dir)?;
+    let dir = std::path::absolute(dir)?;
+    let name = req.name.clone().or_else(|| filename::from_url(&req.urls[0])).unwrap_or_default();
+    let stem = Path::new(&filename::sanitize(&name)).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let stem = short(&stem);
+    let target = dir.join(format!("{stem}.mp4"));
+    *st.path.lock().unwrap() = Some(target.clone());
+    let _awake = platform::KeepAwake::new();
+    let job = |url: &str, part: &str| {
+        let mut r = req.clone();
+        (r.urls, r.dir, r.name) = (vec![url.into()], dir.clone(), Some(format!("{stem}.{part}.mp4")));
+        (r.sha256, r.categorize) = (None, false);
+        (r, Arc::new(Stats::default()))
+    };
+    let fin = fetch(vec![job(&req.urls[0], "f0"), job(audio, "f1")], &target, tools, st, cancel).await?;
+    finish(&fin, &req.urls[0], st)?;
+    Ok(fin)
+}
+
+fn finish(fin: &Path, url: &str, st: &Stats) -> Result<(), Error> {
+    let _ = platform::mark_of_the_web(fin, url);
+    let size = fin.metadata()?.len();
+    st.done.store(size, Relaxed);
+    st.total.store(size, Relaxed);
+    *st.path.lock().unwrap() = Some(fin.into());
+    Ok(())
 }
 
 async fn sum_into(st: &Stats, jobs: &[(Request, Arc<Stats>)]) {
@@ -301,6 +492,27 @@ mod tests {
         assert_eq!(i.requested_formats[0].kind.as_deref(), Some("mp4"));
         let i: Info = serde_json::from_str(r#"{"title":"T","ext":"mp4","url":"https://a","protocol":"m3u8_native"}"#).unwrap();
         assert!(i.requested_formats.is_empty() && i.one.url.is_some());
+        let v = serde_json::json!({"title":"T","formats":[
+            {"vcodec":"none","acodec":"mp4a","ext":"m4a","abr":128.4,"filesize":100}, {"format_id":"hd"},
+            {"vcodec":"h264","acodec":"none","ext":"mp4","width":360,"height":640,"filesize":900},
+            {"vcodec":"h264","acodec":"none","ext":"mp4","width":360,"height":636,"filesize":1000},
+            {"vcodec":"vp9","acodec":"none","ext":"webm","width":1080,"height":1920,"fps":59.94}],
+            "subtitles":{"en":[{"name":"English"}],"live_chat":[{}]}, "automatic_captions":{"vi":[{"name":"Vietnamese"}],"en":[{}],"fr":[{}]}});
+        let c = offered(&v).unwrap();
+        let big = Choice { format: "1920".into(), label: 1080, fps: 60, ext: "mkv".into(), size: 0 };
+        let small = Choice { format: "640".into(), label: 360, fps: 0, ext: "mp4".into(), size: 1100 };
+        assert_eq!(c.formats, [big, small]);
+        assert_eq!(c.audio.iter().map(|a| (a.format, a.kbps)).collect::<Vec<_>>(), [("audio", 128), ("mp3", 0)]);
+        assert_eq!(c.subs.iter().map(|s| (s.format.as_str(), s.auto)).collect::<Vec<_>>(), [("sub:en", false), ("sub:vi", true)]);
+        assert_eq!(offered(&serde_json::json!({"entries":[]})), None);
+        // A silent video offers no sound.
+        assert!(offered(&serde_json::json!({"formats":[{"vcodec":"h264","acodec":"none","height":9}]})).unwrap().audio.is_empty());
+        assert!(is_lang("zh-Hans") && !is_lang("all,.*") && !is_lang(""));
+        assert_eq!(short("a.b"), "a.b");
+        let long = short(&"\u{1f600}".repeat(120));
+        assert_eq!(long.encode_utf16().count(), 150);
+        let part = |id: &str| filename::sanitize(&format!("{long}.f{id}.mp4"));
+        assert_ne!(part("1812780089805581v"), part("4135720036687778a"));
         assert_eq!(selector("720"), "bv*[height<=720]+ba/b[height<=720]/b");
         assert_eq!(selector("720; rm"), "bv*+ba/b");
         assert_eq!(output_template(Path::new("100%")), "100%%.%(ext)s");

@@ -1,8 +1,9 @@
 const $ = (id) => document.getElementById(id);
-const DEFAULTS = { on: true, minKB: 512, skipExt: 'crx torrent', skipHosts: [], lang: null };
+const DEFAULTS = { on: true, tag: true, minKB: 512, skipExt: 'crx torrent', skipHosts: [], lang: null };
 const SITE = 'https://codeforfee.github.io/CapyLoad/';
 const ask = (m) => chrome.runtime.sendMessage(m).catch((e) => ({ ok: false, error: e.message }));
 const size = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : `${Math.max(0.1, n / 1048576).toFixed(n < 104857600 ? 1 : 0)} MB`);
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
 const save = (o) => chrome.storage.local.set(o);
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -67,6 +68,12 @@ async function act(b, job) {
 
 const media = (m) => ask({ cmd: 'media', headers: [['Referer', tab.url], ['User-Agent', navigator.userAgent]], ...m });
 
+/** The post whose video is being watched; the tag on the page knows. */
+async function playing() {
+  const u = await chrome.tabs.sendMessage(tab.id, { cmd: 'post' }, { frameId: 0 }).catch(() => null);
+  return /^https?:/.test(u ?? '') ? u : tab.url;
+}
+
 function row(m, n) {
   // Everything here comes from web pages: textContent only.
   const audio = /^audio/i.test(m.type ?? '');
@@ -77,10 +84,12 @@ function row(m, n) {
   ic.className = 'ic';
   ic.append(icon(audio ? 'Music' : 'Video'));
   const mid = document.createElement('div'), name = document.createElement('b'), info = document.createElement('small');
+  const todo = plan(m);
+  const title = m.meta ? `${m.site} ${m.id.slice(-6)}` : m.stream ? tab.title || m.name : m.name || m.type;
   name.className = 'clip';
-  name.textContent = m.stream ? tab.title || m.name : m.name || m.type;
-  name.title = m.url;
-  info.textContent = m.stream ? `${tr('stream')} · ${/\.mpd|dash/i.test(m.url + m.type) ? 'DASH' : 'HLS'}` : size(m.total);
+  name.textContent = m.meta ? `${tr('video')} ${m.site}${m.seconds ? ` · ${clock(m.seconds)}` : ''}` : title;
+  name.title = todo.url;
+  info.textContent = m.meta ? todo.page || todo.kind === 'site' ? [tr('best')] : [todo.height ? `${todo.height}p` : '', tr(todo.audio ? 'joined' : 'withSound')].filter(Boolean).join(' · ') : m.stream ? `${tr('stream')} · ${m.dash ? 'DASH' : 'HLS'}` : size(m.total);
   mid.append(name, info);
   const b = document.createElement('button');
   b.className = 'get';
@@ -92,15 +101,18 @@ function row(m, n) {
   p.setAttribute('d', 'm4.2 8.4 2.6 2.6 5-5.6');
   tick.append(p);
   b.append(icon('down'), tick);
-  b.onclick = () => act(b, () => media({ url: m.url, kind: m.kind, name: m.stream ? (tab.title || '').slice(0, 120) || null : null }));
+  // Names the app can use as they are; a plain file keeps its own.
+  const file = m.meta ? `${title}.mp4` : m.stream ? (tab.title || '').slice(0, 120) || null : null;
+  b.onclick = () => act(b, () => media({ url: todo.url, audio: todo.audio, page: todo.page, kind: todo.kind, name: file }));
   el.append(ic, mid, b);
   return el;
 }
 
 async function drawMedia() {
   const key = `tab${tab.id}`;
-  const list = (await chrome.storage.session.get(key))[key] ?? [];
-  $('none').hidden = list.length > 0;
+  const list = ((await chrome.storage.session.get(key))[key] ?? []).filter(plan);
+  $('more').hidden = !list.length;
+  $('more').textContent = tr('more').replace('{0}', list.length);
   $('media').replaceChildren(...list.map(row));
 }
 
@@ -137,6 +149,7 @@ function pane(settings) {
 function dimSite() {
   $('siteRow').classList.toggle('off', !o.on);
   $('site').disabled = !host || !o.on;
+  $('tag').disabled = !o.on;
 }
 
 (async () => {
@@ -149,6 +162,7 @@ function dimSite() {
   } catch {}
 
   $('on').checked = o.on;
+  $('tag').checked = o.tag;
   $('site').checked = !o.skipHosts.includes(host);
   $('minMB').value = +(o.minKB / 1024).toFixed(2);
   $('skipExt').value = o.skipExt;
@@ -161,6 +175,8 @@ function dimSite() {
     save({ on: o.on });
     dimSite();
   };
+  $('tag').onchange = () => save({ tag: $('tag').checked });
+  $('more').onclick = () => document.body.classList.add('streams');
   $('site').onchange = () => setHosts($('site').checked ? o.skipHosts.filter((h) => h !== host) : [...o.skipHosts, host]);
   $('minMB').onchange = () => save({ minKB: Math.max(0, Math.round((Number($('minMB').value) || 0) * 1024)) });
   $('skipExt').onchange = () => save({ skipExt: $('skipExt').value });
@@ -175,7 +191,7 @@ function dimSite() {
   $('back').onclick = () => pane(false);
   $('open').onclick = async () => (await act($('open'), () => ask({ cmd: 'show' }))) && window.close();
   $('page').onclick = async () => {
-    const b = $('page'), ok = await act(b, () => media({ url: tab.url, kind: 'site', name: null }));
+    const b = $('page'), ok = await act(b, async () => media({ url: await playing(), kind: 'site', name: null }));
     b.querySelector('span').textContent = tr(ok ? 'sent' : 'getPage');
   };
   $('all').onclick = async () => {

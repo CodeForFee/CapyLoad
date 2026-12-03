@@ -30,7 +30,7 @@ impl Env {
     }
 
     async fn finish(&self, id: i64) -> Item {
-        for _ in 0..600 {
+        for _ in 0..3600 {
             let i = self.m.item(id).unwrap();
             if matches!(i.status, Status::Done | Status::Error) {
                 return i;
@@ -524,4 +524,72 @@ async fn magnet() {
     }
     let i = e.m.item(id).unwrap();
     assert!(i.status == Status::Paused && i.done > 30 << 20, "{i:?}");
+}
+
+/// Picture and sound from two addresses become one playable file. `CAPYLOAD_TOOLS=src-tauri/tools`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ffmpeg with encoders"]
+async fn picture_and_sound_are_joined() {
+    let e = Env::new("pair");
+    let ff = PathBuf::from(std::env::var_os("CAPYLOAD_TOOLS").expect("CAPYLOAD_TOOLS")).join("ffmpeg.exe");
+    let run = |args: &[&str]| {
+        let o = std::process::Command::new(&ff).args(["-hide_banner", "-v", "error", "-y"]).args(args).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    };
+    let (v, a) = (e.dir.join("v.mp4"), e.dir.join("a.mp4"));
+    run(&["-f", "lavfi", "-i", "testsrc=d=3:s=320x240", "-pix_fmt", "yuv420p", v.to_str().unwrap()]);
+    run(&["-f", "lavfi", "-i", "sine=d=3", a.to_str().unwrap()]);
+    let (port, st) = server::start(0, HashMap::new()).await;
+    st.files.lock().unwrap().insert("/v.mp4".into(), std::fs::read(&v).unwrap());
+    st.files.lock().unwrap().insert("/a.mp4".into(), std::fs::read(&a).unwrap());
+    let u = |p: &str| format!("http://127.0.0.1:{port}/{p}");
+    let add = Add { url: u("v.mp4"), audio: Some(u("a.mp4")), name: Some("Facebook 123.mp4".into()), ..Add::default() };
+    let i = e.finish(e.m.add(add).unwrap()).await;
+    assert_eq!((i.status, i.name.as_deref()), (Status::Done, Some("Facebook 123.mp4")), "{i:?}");
+    let o = std::process::Command::new(&ff).args(["-hide_banner", "-i"]).arg(i.path().unwrap()).output().unwrap();
+    let info = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(info.contains("Video:") && info.contains("Audio:"), "{info}");
+    let left: Vec<_> = std::fs::read_dir(e.dir.join("dl")).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(e.m.add(Add { url: u("v.mp4"), audio: Some("file:///c:/x".into()), ..Add::default() }).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pieces_of_a_video_are_recognised() {
+    let (port, st) = server::start(0, HashMap::new()).await;
+    let boxed = |kind: &[u8]| [&[0, 0, 0, 24][..], kind, &[0u8; 64]].concat();
+    for (p, k) in [("/whole", &b"ftyp"[..]), ("/piece", b"moof"), ("/index", b"sidx"), ("/seg", b"styp"), ("/webm", b"\x9fB\x86\x81")] {
+        st.files.lock().unwrap().insert(p.into(), boxed(k));
+    }
+    let c = capy_engine::http::clients(&capy_engine::http::Request::new("", "")).unwrap().remove(0);
+    for (p, want) in [("whole", false), ("piece", true), ("index", true), ("seg", true), ("webm", false)] {
+        let got = capy_engine::http::is_fragment(&c, &format!("http://127.0.0.1:{port}/{p}")).await.unwrap();
+        assert_eq!(got, want, "{p}");
+    }
+}
+
+/// What the bar on a video offers is what gets downloaded: smallest picture with sound, MP3, subtitles.
+/// `CAPYLOAD_TOOLS=... CAPY_PAGES="url url" cargo test --test protocols qualities -- --ignored --nocapture`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "public video pages"]
+async fn qualities() {
+    let e = Env::new("qualities");
+    for url in std::env::var("CAPY_PAGES").expect("CAPY_PAGES").split(' ') {
+        let c = capy_engine::site::choices(&e.m.tools, &capy_engine::http::Request::new(url, "")).await.unwrap();
+        println!("{url}: {:#?}", c);
+        let mut formats = vec![c.formats.last().map(|f| f.format.clone()).unwrap_or_default()];
+        formats.extend(c.audio.iter().map(|a| a.format.to_string()));
+        formats.extend(c.subs.iter().take(1).map(|s| s.format.clone()));
+        for format in formats {
+            let id = e.m.add(Add { url: url.into(), kind: Some(capy_engine::link::Kind::Site), format: format.clone(), ..Add::default() }).unwrap();
+            let i = e.finish(id).await;
+            println!("  [{format}] {:?} {:?} {} bytes {:?}", i.status, i.name, i.done, i.error);
+            assert_eq!(i.status, Status::Done);
+            if !c.audio.is_empty() && !format.starts_with("sub:") {
+                let f = e.m.tools.ffmpeg().unwrap();
+                let out = std::process::Command::new(f).arg("-i").arg(e.dir.join("dl").join(i.name.unwrap())).output().unwrap();
+                assert!(String::from_utf8_lossy(&out.stderr).contains("Audio:"), "silent");
+            }
+        }
+    }
 }

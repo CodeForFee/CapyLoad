@@ -30,6 +30,7 @@
         <main class="pane" id="home">
           <div class="group">
             <label><span data-t="capture"></span><input type="checkbox" class="switch" id="on" /></label>
+            <label><span data-t="tagOn"></span><input type="checkbox" class="switch" id="tag" /></label>
             <label id="siteRow"><span class="clip" id="siteName"></span><input type="checkbox" class="switch" id="site" /></label>
           </div>
 
@@ -45,6 +46,7 @@
                 <path class="sea" d="M8 101c10-5 18-5 28 0s18 5 28 0 18-5 28 0 18 5 28 0 18-5 28 0 18 5 28 0 10-4 16-4" />
               </svg>
               <span data-t="none"></span>
+              <button id="more" class="link" hidden></button>
             </div>
           </section>
 
@@ -74,6 +76,7 @@
       <div class="acts"><button id="install" class="primary" data-t="install"></button><button id="retry" class="soft wide" data-t="retry"></button></div>
     </div>
     <script src="i18n.js"></script>
+    <script src="media.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

@@ -1,0 +1,100 @@
+// Turning what a page requests into whole videos. No browser APIs here, so it can be tested on its own.
+
+const STREAM = /mpegurl|dash\+xml/i;
+// Delivered in ways a plain request cannot repeat; the "this page" button handles these sites.
+const PAGE_ONLY = /(^|\.)(googlevideo\.com|youtube\.com)$/;
+const META_CDN = /(^|\.)(fbcdn\.net|cdninstagram\.com)$/;
+
+/** Facebook and Instagram describe every track in the `efg` parameter. */
+function efg(u) {
+  try {
+    return JSON.parse(atob(u.searchParams.get('efg').replace(/-/g, '+').replace(/_/g, '/')));
+  } catch {
+    return null;
+  }
+}
+
+/** One response header set -> `{ key, ... }`, or null when it is not a video or audio worth offering. */
+function identify(url, type, length, range) {
+  const u = new URL(url);
+  const path = u.pathname;
+  type = type.split(';')[0].trim();
+  if (PAGE_ONLY.test(u.hostname)) return null;
+  if (STREAM.test(type) || /\.(m3u8|mpd)$/i.test(path)) {
+    const dash = /dash/i.test(type) || /\.mpd$/i.test(path);
+    return { key: url, url, type, stream: true, dash, kind: dash ? 'site' : 'hls', name: path.split('/').pop(), total: 0 };
+  }
+  if (!/^(video|audio)\//i.test(type) || /mp2t/i.test(type)) return null;
+
+  if (META_CDN.test(u.hostname)) {
+    const d = efg(u);
+    const tag = d?.vencode_tag;
+    const id = d?.xpv_asset_id ?? d?.video_id;
+    if (!tag || !id) return null;
+    // The player asks for pieces; without these two the same address is the whole track.
+    u.searchParams.delete('bytestart');
+    u.searchParams.delete('byteend');
+    const part = /progressive/.test(tag) ? 'full' : /audio/.test(tag) ? 'audio' : 'video';
+    // Facebook also names the post's video: its page offers the best quality, for public posts.
+    const page = /fbcdn\.net$/.test(u.hostname) && /^\d+$/.test(d.video_id ?? '') ? `https://www.facebook.com/watch/?v=${d.video_id}` : null;
+    const height = Number(tag.match(/(\d{3,4})p(?:_|$)/)?.[1] ?? 0);
+    return { key: `meta:${id}`, meta: true, part, page, url: u.href, height, seconds: d.duration_s ?? 0, type, kind: 'http', site: /instagram/i.test(tag + u.hostname) ? 'Instagram' : 'Facebook', id: String(id) };
+  }
+
+  // Pieces of a stream are useless one by one.
+  if (/\.(ts|m4s|cmfv|cmfa|aac)$/i.test(path)) return null;
+  const total = Number(range?.split('/')[1] || length || 0);
+  if (!(total > 1e6)) return null;
+  return { key: u.origin + path, url, type, stream: false, kind: 'http', name: path.split('/').pop(), total };
+}
+
+/** Add to a tab's list (newest first), joining the tracks of one video. Returns the new list, or null if nothing changed. */
+function merge(list, m) {
+  const old = list.find((x) => x.key === m.key);
+  if (!m.meta) return old ? null : [m, ...list].slice(0, 30);
+  const x = old ?? { key: m.key, meta: true, kind: 'http', type: 'video/mp4', site: m.site, id: m.id, seconds: m.seconds, page: m.page };
+  const have = x[m.part];
+  // The player climbs to better quality while it plays; every size seen can be chosen, the largest by default.
+  if (have?.all[m.height]) return null;
+  const all = { ...have?.all, [m.height]: m.url }, height = Math.max(...Object.keys(all));
+  const next = { ...x, page: x.page ?? m.page, [m.part]: { url: all[height], height, all } };
+  return [next, ...list.filter((y) => y !== old)].slice(0, 30);
+}
+
+/**
+ * What to send for one entry: its page (tried first), and a file with sound or picture and sound to be joined.
+ * Null while only half is known and there is no page.
+ */
+function plan(x) {
+  if (!x.meta) return { url: x.url, kind: x.kind };
+  const { full, video, audio, page } = x;
+  if (video && audio && !(full && full.height >= video.height)) return { url: video.url, audio: audio.url, page, kind: 'http', height: video.height };
+  if (full) return { url: full.url, page, kind: 'http', height: full.height };
+  return page ? { url: page, kind: 'site' } : null;
+}
+
+/** Which of the tab's entries is this video element playing? Null when that cannot be told. */
+function match(list, { src, seconds }) {
+  const direct = list.find((x) => !x.meta && !x.stream && (x.url === src || x.key === src.split('?')[0]));
+  if (direct) return direct;
+  const same = list.filter((x) => x.meta && x.seconds && Math.abs(x.seconds - seconds) <= 1);
+  if (same.length) return same.length === 1 ? same[0] : null;
+  return list.find((x) => x.stream && (x.url === src || src.startsWith('blob:'))) ?? null;
+}
+
+/** Sizes in an HLS master playlist, largest first. `format` is the height limit the app understands. */
+function variants(text) {
+  const by = new Map();
+  for (const [, w, h] of text.matchAll(/RESOLUTION=(\d+)x(\d+)/g)) by.set(Math.min(w, h), h);
+  return [...by].sort((a, b) => b[0] - a[0]).map(([height, h]) => ({ height, format: h }));
+}
+
+/** What can be downloaded from a captured entry without asking its page. */
+function choices(x) {
+  if (!x.meta) return [{ height: 0, size: x.total, send: { url: x.url, kind: x.kind } }];
+  const name = `${x.site} ${x.id.slice(-6)}.mp4`;
+  const out = [];
+  if (x.audio) for (const [h, url] of Object.entries(x.video?.all ?? {})) out.push({ height: +h, send: { url, audio: x.audio.url, kind: 'http', name } });
+  if (x.full) out.push({ height: x.full.height, send: { url: x.full.url, kind: 'http', name } });
+  return out.sort((a, b) => b.height - a.height);
+}

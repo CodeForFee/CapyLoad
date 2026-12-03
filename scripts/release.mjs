@@ -1,7 +1,7 @@
 // Build a signed release: `pnpm release "what changed"`.
 // Version comes from Cargo.toml (workspace). Uploading is a separate, deliberate step: the command is printed.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -55,4 +55,10 @@ const latest = {
   },
 };
 writeFileSync(join(dir, 'latest.json'), JSON.stringify(latest, null, 2));
-console.log(`\nReady in ${dir}\nPublish with:\n  gh release create v${version} "${join(dir, name)}" "${join(dir, 'latest.json')}" --repo ${REPO} --title "CapyLoad ${version}" --notes "${notes}"`);
+
+// The extension on its own, for people who only need to reload it. Windows ships bsdtar, which writes zip.
+const zip = join(dir, `CapyLoad-extension-${version}.zip`);
+rmSync(zip, { force: true });
+const tar = spawnSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-cf', zip, '-C', join(root, 'extension'), ...readdirSync(join(root, 'extension'))], { stdio: 'inherit' });
+if (tar.status !== 0) process.exit(tar.status ?? 1);
+console.log(`\nReady in ${dir}\nPublish with:\n  gh release create v${version} "${join(dir, name)}" "${join(dir, 'latest.json')}" "${zip}" --repo ${REPO} --title "CapyLoad ${version}" --notes "${notes}"`);

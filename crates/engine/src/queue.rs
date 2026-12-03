@@ -38,11 +38,13 @@ pub struct Item {
     pub id: i64,
     pub url: String,
     pub kind: Kind,
-    /// "", "audio" or a maximum height.
+    /// "", "audio", "mp3", "sub:<language>" or a maximum height.
     pub format: String,
     pub subs: bool,
     /// Torrent: chosen file indices.
     pub files: Option<Vec<usize>>,
+    /// The sound belongs to another address; joined after the download.
+    pub audio: Option<String>,
     pub mirrors: Vec<String>,
     pub dir: PathBuf,
     pub name: Option<String>,
@@ -152,6 +154,7 @@ pub struct Add {
     pub format: String,
     pub subs: bool,
     pub files: Option<Vec<usize>>,
+    pub audio: Option<String>,
     pub mirrors: Vec<String>,
     pub dir: Option<PathBuf>,
     pub name: Option<String>,
@@ -306,6 +309,13 @@ impl Manager {
                 _ => return Err(Error::Other("mirrors must be web links".into())),
             }
         }
+        let audio = match &a.audio {
+            Some(u) => match link::parse(u)? {
+                l if l.kind == Kind::Http => Some(l.url),
+                _ => return Err(Error::Other("the sound must be a web link".into())),
+            },
+            None => None,
+        };
         // The choice is only between ways to read a web address.
         let web = l.url.starts_with("http");
         let kind = a.kind.filter(|k| web && !matches!(k, Kind::Ftp | Kind::Sftp)).unwrap_or(l.kind);
@@ -323,6 +333,7 @@ impl Manager {
                 format: a.format,
                 subs: a.subs,
                 files: a.files,
+                audio,
                 mirrors,
                 categorize: st.settings.categorize && a.dir.is_none(),
                 dir: a.dir.unwrap_or_else(|| st.settings.dir.clone()),
@@ -446,7 +457,7 @@ impl Manager {
                 // Only this item's own partial data.
                 let _ = std::fs::remove_file(filename::part_path(&p));
                 let _ = std::fs::remove_file(filename::journal_path(&p));
-                if matches!(item.kind, Kind::Hls | Kind::Site) {
+                if matches!(item.kind, Kind::Hls | Kind::Site) || item.audio.is_some() {
                     remove_tracks(&p);
                 }
                 // Torrent data stays: the folder may hold files that are not ours.
@@ -608,6 +619,9 @@ impl Manager {
         cancel: &CancellationToken,
     ) -> Result<PathBuf, Error> {
         match item.kind {
+            Kind::Http if item.audio.is_some() => {
+                site::pair(req, item.audio.as_deref().unwrap_or_default(), &self.tools, st, cancel).await
+            }
             Kind::Http | Kind::Ftp | Kind::Sftp => http::download(req, st, cancel).await,
             Kind::Hls => hls::download(req, &item.format, &self.tools, st, cancel).await,
             Kind::Site => site::download(req, &item.format, item.subs, &self.tools, st, cancel).await,

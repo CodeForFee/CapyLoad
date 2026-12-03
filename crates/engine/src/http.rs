@@ -229,6 +229,13 @@ pub async fn probe(client: &Client, url: &str) -> Result<Probe, Error> {
     })
 }
 
+/// True for a piece cut out of a fragmented MP4: without the header at its start nothing can play it.
+pub async fn is_fragment(client: &Client, url: &str) -> Result<bool, Error> {
+    let mut r = get(client, url, "bytes=0-15".into()).await?;
+    let head = timeout(STALL, r.chunk()).await.map_err(|_| Error::Stalled)??.unwrap_or_default();
+    Ok(matches!(head.get(4..8), Some(b"moof" | b"mdat" | b"sidx" | b"emsg" | b"styp")))
+}
+
 async fn probe_retry(client: &Client, url: &str, cancel: &CancellationToken) -> Result<Probe, Error> {
     let mut n = 0;
     loop {

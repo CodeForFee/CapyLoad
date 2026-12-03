@@ -93,6 +93,21 @@ impl Tools {
 
     /// Join tracks without re-encoding.
     pub async fn mux(&self, inputs: &[PathBuf], out: &Path) -> Result<(), Error> {
+        let mut args = Vec::new();
+        for i in 0..inputs.len() {
+            args.extend(["-map".to_string(), i.to_string()]);
+        }
+        args.extend(["-c".into(), "copy".into()]);
+        self.run(inputs, &args, out).await
+    }
+
+    /// The sound of a file as MP3.
+    pub async fn mp3(&self, input: &PathBuf, out: &Path) -> Result<(), Error> {
+        let args = ["-vn", "-c:a", "libmp3lame", "-q:a", "2"].map(String::from);
+        self.run(std::slice::from_ref(input), &args, out).await
+    }
+
+    async fn run(&self, inputs: &[PathBuf], args: &[String], out: &Path) -> Result<(), Error> {
         // ffmpeg picks the container from the extension, so the temporary name keeps it.
         let tmp = out.with_extension(format!("part.{}", out.extension().unwrap_or_default().to_string_lossy()));
         let mut c = command(&self.ffmpeg()?);
@@ -101,10 +116,7 @@ impl Tools {
             // file: keeps a name like "concat:..." from being read as a protocol.
             c.arg("-protocol_whitelist").arg("file").arg("-i").arg(format!("file:{}", i.display()));
         }
-        for i in 0..inputs.len() {
-            c.args(["-map", &i.to_string()]);
-        }
-        c.args(["-c", "copy"]).arg(format!("file:{}", tmp.display()));
+        c.args(args).arg(format!("file:{}", tmp.display()));
         let r = c.stderr(Stdio::piped()).output().await?;
         if !r.status.success() {
             let _ = std::fs::remove_file(&tmp);

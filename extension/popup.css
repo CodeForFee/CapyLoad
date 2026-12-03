@@ -118,3 +118,7 @@ h2 { font-size: 12px; font-weight: 600; color: var(--dim); margin: 4px 2px -4px;
 .lost b { font: 600 17px 'Segoe UI Variable Display', 'Segoe UI', sans-serif; margin-top: 10px; }
 .lost p { margin: 0 0 12px; color: var(--dim); text-wrap: balance; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.list, .streams .empty { display: none; }
+.streams .list { display: block; }
+.link { color: var(--accent); font-weight: 550; padding: 4px 8px; border-radius: 8px; }
+.link:hover { background: var(--hover); }
