@@ -16,7 +16,7 @@
   "original": { "message": "Original" },
   "mobile": { "message": "Mobile" },
   "autoSub": { "message": "auto" },
-  "none": { "message": "Point at a video, press “Download” in its top left corner and choose a quality." },
+  "none": { "message": "Point at a video, press “Download” at its top and choose a quality." },
   "tagOn": { "message": "Bar on videos" },
   "more": { "message": "Show {0} captured streams" },
   "looking": { "message": "Checking qualities…" },

@@ -7,8 +7,8 @@
   const MIN_W = 220, MIN_H = 130, GAP = 10;
   const POST = /\/(reel|reels|videos|video|status|shorts|p|clip|clips|embed)\/[\w.-]+|\/watch\/?\?(.*&)?v=/;
   const gone = new WeakMap(); // video -> the address it was hidden with
-  // Facebook keeps its volume control in the corner; there the bar goes to the middle.
-  const MID = /(^|\.)facebook\.com$/.test(location.hostname);
+  // These keep controls of their own in the corner; there the bar goes to the middle.
+  const MID = /(^|\.)(facebook|youtube|tiktok)\.com$/.test(location.hostname);
   let conf, stale = false, host, root, tag, menu, pip, target, warmed = null, asked = 0, open = false, queued = false, mouse = [-1, -1];
 
   /** The link of the post a video belongs to; on a feed the address bar does not say. */

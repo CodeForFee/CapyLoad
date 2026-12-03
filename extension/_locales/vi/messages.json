@@ -16,7 +16,7 @@
   "original": { "message": "Gốc" },
   "mobile": { "message": "Di động" },
   "autoSub": { "message": "tự động" },
-  "none": { "message": "Rê chuột lên video, bấm “Tải video” ở góc trái rồi chọn chất lượng." },
+  "none": { "message": "Rê chuột lên video, bấm “Tải video” ở phía trên rồi chọn chất lượng." },
   "tagOn": { "message": "Thanh tải trên video" },
   "more": { "message": "Xem {0} luồng đã bắt" },
   "looking": { "message": "Đang xem chất lượng…" },
