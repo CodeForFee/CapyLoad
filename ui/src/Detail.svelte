@@ -74,7 +74,12 @@
 
         {#if item.error}<p class="err"><Icon name="warn" size={14} /><span>{errorOf(item)}</span></p>{/if}
         {#if live}<div class="box"><canvas bind:this={canvas} aria-hidden="true"></canvas></div>{/if}
-        {#if live?.total && item.status === 'running'}<div class="box pad"><Dots total={live.total} done={live.done} active={live.active} /></div>{/if}
+        {#if live?.total && item.status === 'running'}
+          <div class="box pad lanes">
+            {#if live.conns}<div class="cap"><span>{t('conns', live.conns)}</span><span class="dim">{bytes(done)} / {bytes(total)}</span></div>{/if}
+            <Dots total={live.total} done={live.done} active={live.active} />
+          </div>
+        {/if}
 
         <dl class="box pad">
           <div><dt>{t('size')}</dt><dd>{total ? (item.status === 'done' ? bytes(total) : `${bytes(done)} / ${bytes(total)}`) : t('unknownSize')}</dd></div>
@@ -109,6 +114,9 @@
   .acts .soft:hover { background: var(--press); }
   .box { border-radius: 14px; background: var(--hover); overflow: hidden; }
   .pad { padding: 12px 13px; }
+  .lanes { display: grid; gap: 9px; }
+  .cap { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; font-weight: 550; }
+  .cap .dim { font-weight: 400; }
   canvas { display: block; width: 100%; height: 66px; color: var(--accent); }
   .err { display: flex; gap: 8px; margin: 0; font-size: 12.5px; line-height: 1.45; }
   .err :global(svg) { flex: none; color: var(--accent); margin-top: 2px; }

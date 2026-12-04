@@ -9,7 +9,8 @@
   const gone = new WeakMap(); // video -> the address it was hidden with
   // These keep controls of their own in the corner; there the bar goes to the middle.
   const MID = /(^|\.)(facebook|youtube|tiktok)\.com$/.test(location.hostname);
-  let conf, stale = false, host, root, tag, menu, pip, target, warmed = null, asked = 0, open = false, queued = false, mouse = [-1, -1];
+  let conf, stale = false, host, root, tag, menu, pip, target, warmed = null, asked = 0, open = false, queued = false, mouse = [-1, -1], moved = 0, listed = 0, closing = 0;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
 
   /** The link of the post a video belongs to; on a feed the address bar does not say. */
   function post(v) {
@@ -80,21 +81,34 @@
   const CSS = `
     * { box-sizing: border-box; }
     .wrap {
-      --bg: #fbfbfa; --text: #191815; --dim: #6d6b65; --line: rgb(25 24 21 / .1); --hover: rgb(25 24 21 / .05); --accent: #b9650f; --on: #fff;
+      --bg: #fbfbfa; --text: #191815; --dim: #6d6b65; --line: rgb(25 24 21 / .1); --hover: rgb(25 24 21 / .05); --accent: #b9650f; --on: #fff; --glass: rgb(251 251 250 / .62); --rim: rgb(255 255 255 / .7);
       font: 13px/1.3 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; color: var(--text); font-variant-numeric: tabular-nums; user-select: none; text-align: left;
     }
-    @media (prefers-color-scheme: dark) { .wrap { --bg: #1c1b18; --text: #f3f1ec; --dim: #a09c93; --line: rgb(243 241 236 / .1); --hover: rgb(243 241 236 / .07); --accent: #eba44a; --on: #171614; } }
+    @media (prefers-color-scheme: dark) { .wrap { --bg: #1c1b18; --text: #f3f1ec; --dim: #a09c93; --line: rgb(243 241 236 / .1); --hover: rgb(243 241 236 / .07); --accent: #eba44a; --on: #171614; --glass: rgb(28 27 24 / .58); --rim: rgb(255 255 255 / .16); } }
     button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; }
     button:focus { outline: none; }
     button:focus-visible { outline: 2px solid #eba44a; outline-offset: -2px; }
     svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
 
-    .bar { display: inline-flex; align-items: stretch; height: 36px; border-radius: 12px; overflow: hidden; color: #f3f1ec; background: rgb(23 22 20 / .86); box-shadow: 0 3px 14px rgb(0 0 0 / .3), inset 0 0 0 1px rgb(243 241 236 / .1); backdrop-filter: blur(12px); opacity: .8; transition: opacity .18s; animation: in .24s ease-out; }
-    .near .bar, .open .bar, .bar:focus-within { opacity: 1; }
-    .bar button { display: flex; align-items: center; justify-content: center; gap: 7px; height: 36px; transition: background .15s, color .15s; }
-    .bar button:hover { background: rgb(243 241 236 / .13); }
-    .bar button:active svg { scale: .88; }
-    .more { display: grid; grid-template-columns: 0fr; transition: grid-template-columns .26s cubic-bezier(.3, .9, .3, 1); }
+    /* Liquid glass: the video shows through, bent a little brighter at the top edge. At rest it all but
+       disappears; the pointer over the video (or on the bar) brings it back. */
+    .bar {
+      display: inline-flex; align-items: stretch; height: 36px; border-radius: 13px; overflow: hidden; color: #f6f4ef;
+      background: linear-gradient(180deg, rgb(255 255 255 / .2), rgb(255 255 255 / .04) 55%, rgb(255 255 255 / .06)), rgb(18 17 15 / .22);
+      box-shadow: 0 6px 22px rgb(0 0 0 / .26), inset 0 1px .5px rgb(255 255 255 / .38), inset 0 -1px .5px rgb(255 255 255 / .1), inset 0 0 0 1px rgb(255 255 255 / .14);
+      backdrop-filter: blur(14px) saturate(1.8) brightness(.92); -webkit-backdrop-filter: blur(14px) saturate(1.8) brightness(.92);
+      text-shadow: 0 1px 2px rgb(0 0 0 / .35);
+      opacity: .16; scale: .92; transform-origin: 50% 0;
+      transition: opacity .45s ease, scale .5s cubic-bezier(.3, 1.3, .4, 1), background .3s, box-shadow .3s;
+      animation: in .42s cubic-bezier(.2, 1.1, .35, 1);
+    }
+    .near .bar, .open .bar, .bar:hover, .bar:focus-within { opacity: 1; scale: 1; transition-duration: .2s, .38s, .3s, .3s; }
+    .bar:hover { background: linear-gradient(180deg, rgb(255 255 255 / .24), rgb(255 255 255 / .06) 55%, rgb(255 255 255 / .1)), rgb(18 17 15 / .5); }
+    .bar button { display: flex; align-items: center; justify-content: center; gap: 7px; height: 36px; transition: background .18s, color .18s; }
+    .bar button:hover { background: rgb(255 255 255 / .14); }
+    .bar button svg { transition: scale .2s cubic-bezier(.3, 1.4, .5, 1); }
+    .bar button:active svg { scale: .84; }
+    .more { display: grid; grid-template-columns: 0fr; transition: grid-template-columns .34s cubic-bezier(.25, 1, .3, 1); }
     .more > * { overflow: hidden; min-width: 0; white-space: nowrap; }
     .more button { width: 38px; }
     .more span.t { padding-right: 13px; font-weight: 600; }
@@ -105,11 +119,16 @@
     .open .bar .get { background: #eba44a; color: #171614; }
     .open .bar .get > svg { color: inherit; }
 
-    .panel { position: relative; width: 300px; margin-top: 8px; border-radius: 16px; background: var(--bg); box-shadow: 0 14px 44px rgb(0 0 0 / .38), 0 0 0 1px var(--line); overflow: hidden; display: flex; flex-direction: column; transform-origin: 56px 0; animation: drop .24s cubic-bezier(.3, 1.15, .4, 1); }
+    .panel { position: relative; width: 300px; margin-top: 8px; border-radius: 18px; overflow: hidden; display: flex; flex-direction: column; transform-origin: 56px 0;
+      background: linear-gradient(160deg, rgb(255 255 255 / .14), transparent 40%), var(--glass);
+      backdrop-filter: blur(22px) saturate(1.9); -webkit-backdrop-filter: blur(22px) saturate(1.9);
+      box-shadow: 0 18px 48px rgb(0 0 0 / .3), inset 0 1px .5px var(--rim), inset 0 0 0 1px rgb(255 255 255 / .12), 0 0 0 .5px rgb(0 0 0 / .18);
+      animation: drop .34s cubic-bezier(.2, 1.15, .35, 1); }
+    .panel.out { animation: lift .16s cubic-bezier(.4, 0, 1, 1) forwards; pointer-events: none; }
     .panel[hidden] { display: none; }
     .mid { display: grid; justify-items: center; }
     .mid .panel { transform-origin: 50% 0; }
-    .head { display: flex; align-items: center; gap: 10px; padding: 12px 10px 10px 14px; border-bottom: 1px solid var(--line); flex: none; }
+    .head { display: flex; align-items: center; gap: 10px; padding: 12px 10px 10px 14px; border-bottom: 1px solid var(--line); flex: none; background: linear-gradient(180deg, rgb(255 255 255 / .1), transparent); }
     .head > div { flex: 1; min-width: 0; display: grid; gap: 1px; }
     .head b { font-size: 14px; font-weight: 650; }
     .head small { color: var(--dim); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -118,15 +137,17 @@
     .capy { width: 34px; height: 24px; stroke-width: 9; }
     .capy .y { fill: var(--accent); stroke: none; }
     .capy .s { stroke: var(--accent); }
+    .body.again { animation: fade .2s ease-out; }
+    .body.again .row { animation: none; }
     .body { overflow-y: auto; padding: 4px 8px 8px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; overscroll-behavior: contain; }
     h3 { display: flex; align-items: center; gap: 7px; margin: 0; padding: 10px 8px 5px; font-size: 11.5px; font-weight: 600; color: var(--dim); }
     h3 svg { width: 14px; height: 14px; }
-    .row { position: relative; display: grid; grid-template-columns: 1fr 44px 104px; align-items: center; width: 100%; height: 36px; padding: 0 10px; border-radius: 10px; text-align: left; transition: background .14s, color .14s; animation: up .26s ease-out both; animation-delay: calc(var(--n) * 22ms); }
+    .row { position: relative; display: grid; grid-template-columns: 1fr 44px 104px; align-items: center; width: 100%; height: 36px; padding: 0 10px; border-radius: 10px; text-align: left; transition: background .14s, color .14s; animation: up .34s cubic-bezier(.2, 1, .35, 1) both; animation-delay: calc(var(--n) * 24ms); }
     .row b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .row i { font-style: normal; font-size: 10.5px; font-weight: 600; color: var(--accent); margin-left: 6px; }
     .row span { color: var(--dim); font-size: 12px; }
     .row span:last-child { text-align: right; }
-    .row:hover { background: var(--accent); color: var(--on); }
+    .row:hover { background: color-mix(in srgb, var(--accent) 88%, transparent); color: var(--on); box-shadow: inset 0 1px .5px rgb(255 255 255 / .3); }
     .row:hover :is(span, i) { color: inherit; }
     .busy .bar, .ok .bar, .bad .bar { opacity: 1; }
     .ok .get { background: #eba44a; color: #171614; }
@@ -136,9 +157,11 @@
     .tick path { stroke-dasharray: 1; stroke-width: 2; animation: draw .3s ease-out both; }
     .wait { height: 36px; border-radius: 10px; margin-top: 4px; background: linear-gradient(90deg, var(--hover) 25%, var(--line) 50%, var(--hover) 75%) 0 / 300% 100%; animation: wave 1.2s linear infinite; }
     .note { margin: 0; padding: 18px 12px 20px; text-align: center; color: var(--dim); text-wrap: balance; }
-    @keyframes in { from { opacity: 0; translate: 0 -6px; } }
-    @keyframes drop { from { opacity: 0; scale: .95; } }
-    @keyframes up { from { opacity: 0; translate: 0 6px; } }
+    @keyframes in { from { opacity: 0; scale: .86; filter: blur(4px); } }
+    @keyframes drop { from { opacity: 0; scale: .92; translate: 0 -6px; filter: blur(6px); } }
+    @keyframes lift { to { opacity: 0; scale: .96; translate: 0 -4px; } }
+    @keyframes fade { from { opacity: .4; } }
+    @keyframes up { from { opacity: 0; translate: 0 8px; } }
     @keyframes spin { to { rotate: 1turn; } }
     @keyframes wave { from { background-position: 100% 0; } to { background-position: -50% 0; } }
     @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
@@ -205,9 +228,18 @@
   }
 
   function close() {
+    const was = open;
     open = false;
     asked++;
-    menu.hidden = true;
+    // A short way out, then gone; a timer, not animationend, so a hidden host cannot leave it showing.
+    clearTimeout(closing);
+    if (was && !menu.hidden && !still.matches) {
+      menu.classList.add('out');
+      closing = setTimeout(() => {
+        menu.classList.remove('out');
+        if (!open) menu.hidden = true;
+      }, 160);
+    } else menu.hidden = true;
     tag.blur();
     root.classList.remove('open');
     tag.setAttribute('aria-expanded', 'false');
@@ -234,6 +266,12 @@
     x.onclick = close;
     head.append(capy(), text, x);
     body.append(...inside);
+    // A longer list replacing a shorter one: no second entrance, and the reader stays where they were.
+    const old = menu.querySelector('.body');
+    if (old?.querySelector('.row')) {
+      body.classList.add('again');
+      queueMicrotask(() => (body.scrollTop = old.scrollTop));
+    }
     menu.replaceChildren(head, body);
   }
 
@@ -242,29 +280,40 @@
     const v = target, w = conf.words, mine = ++asked;
     open = true;
     state('', w.pick);
+    clearTimeout(closing);
+    menu.classList.remove('out');
     menu.hidden = false;
     root.classList.add('open');
     tag.setAttribute('aria-expanded', 'true');
     frame(w.looking, ...[0, 1, 2, 3].map(() => el('div', 'wait')));
     place();
     const ask = question(v), send = (more) => chrome.runtime.sendMessage({ ...ask, ...more }).catch(() => null);
+    // Every reading adds what it found: the player's, the page's own and the app's, so the list ends up
+    // with every size any of them knows. Rows appear as they arrive; the wait bar stays until the last.
+    // The app's reading of a bare stream (not the page) only counts when nothing better is known.
+    let have = null;
+    const add = (r, waiting) => {
+      if (mine !== asked || !r?.ok || !r.options?.length) return;
+      have = have ? { ...have, ...r, title: r.title || have.title, old: r.old || have.old, options: joined(have.options, r.options) } : r;
+      list(have, waiting);
+    };
     const first = await send({ quick: true });
     if (mine !== asked) return; // closed or asked again meanwhile
-    if (first?.ok) list(first, !first.final);
+    add(first, !first?.final);
     if (first?.final) return warm(v); // the app gets ready for the download
-    const mineToo = await own(first?.page);
+    const [, r] = await Promise.all([Promise.resolve(own(first?.page)).then((x) => add(x, true)), send({}).then((x) => (add(x?.page || !have ? x : null, true), x))]);
     if (mine !== asked) return;
-    if (mineToo) list(mineToo);
-    const known = mineToo ?? first;
-    const r = await send({});
-    if (mine !== asked) return;
-    // The app's own reading has the most to offer; anything less does not replace what is shown.
-    if (known?.ok && !r?.page) return mineToo ? null : list(known);
-    if (!r?.ok) return frame('', el('p', 'note', w[r?.error] ?? w.noVideo));
-    // Rows must not move under the pointer.
-    const body = menu.querySelector('.body');
-    if (known?.ok && body.matches(':hover')) body.addEventListener('pointerleave', () => mine === asked && list(r), { once: true });
-    else list(r);
+    if (have) list(have);
+    else frame('', el('p', 'note', w[r?.error] ?? w.noVideo));
+  }
+
+  /** One row per size (and frame rate), the app's reading winning a tie; largest first, then sound, then subtitles. */
+  function joined(a, b) {
+    const key = (o) => (o.group === 'audio' ? `a:${o.ext}` : o.group === 'subs' ? `s:${o.name}` : `v:${o.height || o.name || ''}:${o.fps > 40 ? o.fps : ''}`);
+    const by = new Map(a.map((o) => [key(o), o]));
+    for (const o of b) by.set(key(o), { ...o, size: o.size || by.get(key(o))?.size });
+    const order = { video: 0, audio: 1, subs: 2 };
+    return [...by.values()].sort((x, y) => order[x.group ?? 'video'] - order[y.group ?? 'video'] || (x.group ? 0 : (y.height || 0) - (x.height || 0) || (y.fps || 0) - (x.fps || 0)));
   }
 
   const own = (page) => (page && typeof facebookVideo === 'function' ? facebookVideo(page) : null);
@@ -290,6 +339,7 @@
     if (waiting) parts.push(el('div', 'wait'));
     if (r.old) parts.push(el('p', 'note', w.oldApp));
     frame(r.title, ...parts);
+    listed = performance.now();
     place();
   }
 
@@ -311,7 +361,8 @@
     const detail = [o.size ? size(o.size) : '', group === 'video' ? (o.height ? `${o.height}p` : '') : o.kbps ? `${o.kbps}kbps` : ''].filter(Boolean).join(' · ');
     b.append(name, el('span', '', o.ext ? `.${o.ext}` : ''), el('span', '', detail));
     b.onclick = async (e) => {
-      if (!e.isTrusted) return;
+      // A row that just moved into place under the pointer is not what the press was aimed at.
+      if (!e.isTrusted || performance.now() - listed < 350) return;
       // Out of the way at once; the small icon tells the rest.
       close();
       state('busy', w.tagGet);
@@ -338,7 +389,7 @@
     if (open) {
       const at = MID ? left - 150 : left;
       menu.style.translate = `${Math.round(Math.max(GAP, Math.min(at, innerWidth - 300 - GAP)) - at)}px`;
-      menu.style.maxHeight = `${Math.round(Math.max(200, Math.min(440, innerHeight - top - 44 - GAP)))}px`;
+      menu.style.maxHeight = `${Math.round(Math.max(200, Math.min(380, innerHeight - top - 44 - GAP)))}px`;
     }
     host.style.left = `${Math.round(left + scrollX)}px`;
     host.style.top = `${Math.round(top + scrollY)}px`;
@@ -365,7 +416,7 @@
     host.style.display = 'block';
     if (!host.matches(':popover-open')) host.showPopover();
     pip.hidden = !document.pictureInPictureEnabled;
-    root.classList.toggle('near', under(v));
+    root.classList.toggle('near', under(v) && performance.now() - moved < 2600);
     place();
   }
   const soon = () => {
@@ -375,6 +426,7 @@
   };
   const move = (e) => {
     mouse = [e.clientX, e.clientY];
+    moved = performance.now();
     soon();
   };
   const outside = (e) => open && e.target !== host && close();

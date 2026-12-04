@@ -54,11 +54,16 @@ input[type='checkbox']:not(.switch) { accent-color: var(--accent); width: 15px; 
 ::-webkit-scrollbar-thumb:hover { background-color: var(--dim); }
 dialog {
   background: var(--bg); color: var(--text); border: 0; border-radius: 18px; padding: 0; width: min(510px, calc(100vw - 40px));
-  max-height: calc(100vh - 50px); box-shadow: var(--shadow);
+  max-height: calc(100vh - 50px); box-shadow: var(--shadow); overflow: auto; overscroll-behavior: contain;
 }
 dialog::backdrop { background: color-mix(in srgb, var(--bg) 62%, transparent); }
-dialog form { padding: 22px 24px; display: grid; gap: 15px; }
-dialog h2 { margin: 0; font: 600 18px 'Segoe UI Variable Display', 'Segoe UI', sans-serif; }
+dialog form { padding: 0 24px; display: grid; gap: 15px; }
+/* Title and buttons stay put; only what is between them scrolls. A hairline shows only while something hides under them. */
+dialog h2, dialog .foot { position: sticky; z-index: 2; margin-inline: -24px; padding-inline: 24px; background: var(--bg); animation: linear both; animation-timeline: scroll(nearest); }
+dialog h2 { top: 0; margin-block: 0 -6px; padding-block: 22px 6px; font: 600 18px 'Segoe UI Variable Display', 'Segoe UI', sans-serif; animation-name: edge-top; animation-range: 0 14px; }
+dialog .foot { bottom: 0; margin-block: -12px 0; padding-block: 12px 22px; animation-name: edge-foot; animation-range: calc(100% - 14px) 100%; }
+@keyframes edge-top { to { box-shadow: 0 1px 0 var(--line); } }
+@keyframes edge-foot { from { box-shadow: 0 -1px 0 var(--line); } }
 .foot { display: flex; gap: 8px; justify-content: flex-end; }
 .foot button { min-width: 80px; }
 /* Rounded box, one control per row, hairlines between. */
