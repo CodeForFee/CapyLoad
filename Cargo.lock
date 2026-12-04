@@ -682,7 +682,7 @@ dependencies = [
 
 [[package]]
 name = "capy-engine"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -714,7 +714,7 @@ dependencies = [
 
 [[package]]
 name = "capyload"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "capy-engine",
  "serde",
