@@ -23,7 +23,7 @@ Route by capability first, then cheapest. Delete rows for models this project do
 
 | model | scope (file globs) | task | since (UTC) | status |
 |---|---|---|---|---|
-| — | nothing claimed | — | — | the whole repo is free |
+| claude-opus-5-5 | ui/src/{app.css,Dots.svelte,Detail.svelte}, extension/tag.js, docs/app/** | sticky dialog head/foot, idle glass tag + full quality list, lanes in Dots (worktree claude/ui-polish) | 2026-12-04 | done (released); shipped as v0.3.1 on main |
 
 One owner per file. If your scope overlaps an open row, do not edit — see AGENTS.md.
 
