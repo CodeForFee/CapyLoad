@@ -91,6 +91,19 @@ async fn request_rate_limit_is_not_slower_than_one_stream() {
     assert!(st.requests.load(SeqCst) < 60, "hammered the server: {}", st.requests.load(SeqCst));
 }
 
+/// Like proof.ovh.net: a few requests, then one per ten seconds. Asking again and again stalls for minutes;
+/// the streams that were let in carry the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn slow_request_budget_is_spent_on_long_streams() {
+    let d = Dir::new("every");
+    let (port, st) = server::start(0, opts(&[("size", "20971520"), ("every", "10"), ("rate", "2000000")])).await;
+    let t = std::time::Instant::now();
+    check(&run(&format!("http://127.0.0.1:{port}/f.bin"), &d).await.unwrap(), 20 * MB);
+    // One stream alone takes 10 s here.
+    assert!(t.elapsed() < Duration::from_secs(7), "{:?}", t.elapsed());
+    assert!(st.requests.load(SeqCst) < 16, "{} requests", st.requests.load(SeqCst));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn grows_connections_when_each_one_is_capped() {
     let d = Dir::new("grow");
@@ -283,7 +296,8 @@ async fn proxies_and_several_network_cards() {
     let mut req = http::Request::new(format!("http://127.0.0.1:{port}/via-socks.bin"), &d.0);
     req.proxy = Some(format!("socks5://127.0.0.1:{}", socks5(hits.clone()).await));
     check(&get(req).await.unwrap(), 4 * MB);
-    assert!(hits.load(SeqCst) >= 8, "only {} connections through the proxy", hits.load(SeqCst));
+    // Not only the first: the ones added later go through it too.
+    assert!(hits.load(SeqCst) >= 2, "only {} connections through the proxy", hits.load(SeqCst));
 
     // A dead proxy must fail, never fall back to a direct connection.
     let mut req = http::Request::new(format!("http://127.0.0.1:{port}/dead.bin"), &d.0);

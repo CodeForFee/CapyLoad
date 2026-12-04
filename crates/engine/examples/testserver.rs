@@ -113,16 +113,19 @@ Content-Length: {}
             continue;
         }
         // `rps=2`: more than two requests a second (burst of four) get 429 without Retry-After.
-        if let Some(rps) = num("rps") {
+        // `every=10`: one request per ten seconds (burst of four), refused with `Retry-After: 10`.
+        let every = num("every");
+        if let Some(per_sec) = num("rps").map(|r| r as f64).or(every.map(|e| 1.0 / e as f64)) {
             let ok = {
                 let mut b = st.bucket.lock().unwrap();
                 let (at, left) = b.unwrap_or((Instant::now(), 4.0));
-                let left = (left + at.elapsed().as_secs_f64() * rps as f64).min(4.0);
+                let left = (left + at.elapsed().as_secs_f64() * per_sec).min(4.0);
                 *b = Some((Instant::now(), if left >= 1.0 { left - 1.0 } else { left }));
                 left >= 1.0
             };
             if !ok {
-                s.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n").await?;
+                let wait = every.map(|e| format!("Retry-After: {e}\r\n")).unwrap_or_default();
+                s.write_all(format!("HTTP/1.1 429 Too Many Requests\r\n{wait}Content-Length: 0\r\n\r\n").as_bytes()).await?;
                 continue;
             }
         }

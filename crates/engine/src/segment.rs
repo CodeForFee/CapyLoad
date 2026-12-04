@@ -69,13 +69,17 @@ impl Plan {
         Plan { segs: missing.iter().map(|&(pos, end)| Seg { pos, end, busy: false, granted: 0 }).collect() }
     }
 
-    pub fn claim(&mut self) -> Option<usize> {
+    /// Idle work first; with `steal`, otherwise half of the largest busy segment.
+    pub fn claim(&mut self, steal: bool) -> Option<usize> {
         if let Some(i) = self.segs.iter().position(|s| !s.busy && s.pos < s.end) {
             self.segs[i].busy = true;
             self.segs[i].granted = 0;
             // One long request instead of several short ones.
             self.absorb(i, u64::MAX);
             return Some(i);
+        }
+        if !steal {
+            return None;
         }
         let i = (0..self.segs.len()).max_by_key(|&i| self.segs[i].end - self.segs[i].pos)?;
         let s = &mut self.segs[i];
@@ -165,9 +169,9 @@ mod tests {
     fn failed_split_costs_nothing() {
         let len = 8 * MIN_SPLIT;
         let mut p = Plan::new(&[(0, len)]);
-        let a = p.claim().unwrap();
+        let a = p.claim(true).unwrap();
         p.grant(a, len);
-        let b = p.claim().unwrap();
+        let b = p.claim(true).unwrap();
         assert_eq!(p.range(a), (0, len / 2));
         // The second connection never opened; the first one streams straight through.
         p.release(b);
@@ -176,7 +180,7 @@ mod tests {
         assert!(p.finished());
         // Free neighbours are asked for in one request.
         let mut p = Plan::new(&[(0, 10), (10, 20), (30, 40)]);
-        let a = p.claim().unwrap();
+        let a = p.claim(true).unwrap();
         assert_eq!(p.range(a), (0, 20));
         // Never past what the response covers.
         p.grant(a, 20);
@@ -196,7 +200,7 @@ mod tests {
             rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             let r = rng >> 33;
             if (live.is_empty() || (r % 4 == 0 && live.len() < 20))
-                && let Some(id) = plan.claim()
+                && let Some(id) = plan.claim(true)
             {
                 if r % 3 == 0 {
                     plan.release(id); // refused
@@ -240,7 +244,7 @@ mod tests {
             rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             let r = rng >> 33;
             if owned.len() < 40 && (r % 3 == 0 || owned.is_empty()) {
-                match plan.claim() {
+                match plan.claim(true) {
                     Some(id) => owned.push(id),
                     None if owned.is_empty() => break,
                     None => {}

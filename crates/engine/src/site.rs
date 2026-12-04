@@ -570,8 +570,11 @@ fn finish(fin: &Path, url: &str, st: &Stats) -> Result<(), Error> {
     Ok(())
 }
 
-/// Unfinished ranges of several files, as if they lay one after the other: `(total, done, unfinished)` each.
-fn chained(files: &[(u64, u64, Vec<(u64, u64)>)]) -> Vec<(u64, u64)> {
+/// One file's `(total, done, unfinished ranges)`.
+type Progress = (u64, u64, Vec<(u64, u64)>);
+
+/// Unfinished ranges of several files, as if they lay one after the other.
+fn chained(files: &[Progress]) -> Vec<(u64, u64)> {
     let (mut at, mut out) = (0, Vec::new());
     for (total, done, active) in files {
         if !active.is_empty() {

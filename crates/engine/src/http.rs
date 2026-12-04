@@ -271,6 +271,8 @@ impl Drop for Reserved {
 
 /// Connection counts that worked best, per host, for the lifetime of the app.
 static BEST: LazyLock<Mutex<HashMap<String, usize>>> = LazyLock::new(Default::default);
+/// Hosts that limit how often they may be asked: every request there costs, so ask few, for whole stretches.
+static FRUGAL: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 
 /// Pick the target path and whatever an earlier run left for it.
 fn reserve(req: &Request, p: &Probe) -> Result<(Reserved, Intervals), Error> {
@@ -616,6 +618,9 @@ struct Ctx {
     waited: AtomicU64,
     fatal: Mutex<Option<Error>>,
     stop: AtomicBool,
+    host: String,
+    /// The server turned requests away: no more splitting, and each new request asks for everything after its start.
+    frugal: AtomicBool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -649,7 +654,8 @@ async fn ranged(
         st: st.clone(),
         limiter: req.limiter.clone(),
         cancel: cancel.clone(),
-        target: AtomicUsize::new(BEST.lock().unwrap().get(&host).copied().unwrap_or(8).clamp(1, max)),
+        // One stream until more prove faster: a near server often fills the line with one, and some count every request.
+        target: AtomicUsize::new(BEST.lock().unwrap().get(&host).copied().unwrap_or(1).clamp(1, max)),
         conns: AtomicUsize::new(0),
         avg: AtomicU64::new(0),
         slow_budget: AtomicU32::new(64),
@@ -660,6 +666,8 @@ async fn ranged(
         waited: AtomicU64::new(0),
         fatal: Mutex::new(None),
         stop: AtomicBool::new(false),
+        frugal: AtomicBool::new(FRUGAL.lock().unwrap().contains(&host)),
+        host,
     });
 
     *st.active.lock().unwrap() = missing.clone();
@@ -667,7 +675,7 @@ async fn ranged(
     let mut workers = JoinSet::new();
     // The probe's body already streams from byte 0; use it if that byte is still needed.
     if let (Some(r), Some(&(0, _))) = (resp, missing.first()) {
-        let seg = ctx.plan.lock().unwrap().claim().unwrap();
+        let seg = ctx.plan.lock().unwrap().claim(true).unwrap();
         ctx.conns.fetch_add(1, Relaxed);
         workers.spawn(worker(ctx.clone(), 0, seg, Some(r)));
     }
@@ -679,7 +687,7 @@ async fn ranged(
         if !cancel.is_cancelled() && !ctx.stop.load(Relaxed) {
             let open = Instant::now() >= *ctx.not_before.lock().unwrap();
             while open && ctx.conns.load(Relaxed) < ctx.target.load(Relaxed) {
-                let Some(seg) = ctx.plan.lock().unwrap().claim() else { break };
+                let Some(seg) = ctx.claim() else { break };
                 ctx.conns.fetch_add(1, Relaxed);
                 workers.spawn(worker(ctx.clone(), spawned, seg, None));
                 spawned += 1;
@@ -717,7 +725,7 @@ async fn ranged(
     st.conns.store(0, Relaxed);
     let best = ctx.target.load(Relaxed);
     if started.elapsed() > Duration::from_secs(5) {
-        BEST.lock().unwrap().insert(host, best);
+        BEST.lock().unwrap().insert(ctx.host.clone(), best);
     }
     let ctx = Arc::into_inner(ctx).expect("all workers joined");
     let done = tokio::task::block_in_place(|| ctx.disk.close())?;
@@ -734,11 +742,19 @@ async fn ranged(
     Err(if cancel.is_cancelled() { Error::Paused } else { Error::Truncated })
 }
 
+/// What is remembered per server: a name with its port, since two services can share a name.
 fn host_of(u: &str) -> String {
-    url::Url::parse(u).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default()
+    url::Url::parse(u)
+        .ok()
+        .and_then(|u| Some(format!("{}:{}", u.host_str()?, u.port_or_known_default().unwrap_or(0))))
+        .unwrap_or_default()
 }
 
 impl Ctx {
+    fn claim(&self) -> Option<usize> {
+        self.plan.lock().unwrap().claim(!self.frugal.load(Relaxed))
+    }
+
     fn fail(&self, e: Error) {
         self.fatal.lock().unwrap().get_or_insert(e);
         self.stop.store(true, Relaxed);
@@ -786,6 +802,9 @@ impl Ctx {
         let mut n = self.fails.load(Relaxed);
         if now >= *gate && self.streaming.load(Relaxed) == 0 {
             n = self.fails.fetch_add(1, Relaxed) + 1;
+        }
+        if matches!(e, Error::Throttled { .. }) && !self.frugal.swap(true, Relaxed) {
+            FRUGAL.lock().unwrap().insert(self.host.clone());
         }
         let wait = match &e {
             Error::Throttled { retry_after: Some(d), .. } => *d,
@@ -939,7 +958,11 @@ async fn worker(ctx: Arc<Ctx>, id: usize, mut seg: usize, mut resp: Option<Respo
                 break;
             }
         }
-        match ctx.plan.lock().unwrap().claim() {
+        // A server that asked for a pause gets it; the controller opens a connection again when it ends.
+        if Instant::now() < *ctx.not_before.lock().unwrap() {
+            break;
+        }
+        match ctx.claim() {
             Some(s) => seg = s,
             None => break,
         }
@@ -953,15 +976,17 @@ async fn fetch(ctx: &Ctx, n: usize, seg: usize, resp: Option<Response>) -> Resul
         return Ok(());
     }
     let fresh = resp.is_none();
+    // Asking up to the end of the file lets this one response run on through every free piece after it.
+    let ask = if ctx.frugal.load(Relaxed) { ctx.total } else { end };
     let mut r = match resp {
         Some(r) => Body::Http(r),
         None => tokio::select! {
             _ = ctx.cancel.cancelled() => return Err(Error::Paused),
-            r = ctx.open(n, pos, end) => r?,
+            r = ctx.open(n, pos, ask) => r?,
         },
     };
     let bounded = fresh && matches!(ctx.source, Source::Http { .. });
-    ctx.plan.lock().unwrap().grant(seg, if bounded { end } else { ctx.total });
+    ctx.plan.lock().unwrap().grant(seg, if bounded { ask } else { ctx.total });
     ctx.streaming.fetch_add(1, Relaxed);
     let _live = Live(&ctx.streaming);
     let mut sink = Sink { disk: &ctx.disk, buf: None, waited: &ctx.waited };
