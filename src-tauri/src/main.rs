@@ -245,8 +245,8 @@ fn announce(app: &AppHandle, ids: Vec<i64>) {
 
 /// The small window in the corner. It closes itself, so it costs memory only while it is on screen.
 fn pop(app: &AppHandle) {
-    const W: f64 = 350.0;
-    const H: f64 = 148.0;
+    const W: f64 = 360.0;
+    const H: f64 = 168.0;
     let app = app.clone();
     std::thread::spawn(move || {
         if app.get_webview_window("pop").is_none() {

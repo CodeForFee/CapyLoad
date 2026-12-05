@@ -649,6 +649,7 @@ async fn fetch(
     let files: Vec<PathBuf> = std::iter::once(parts.0).chain(parts.1).collect();
     // Everything has arrived; the last look may have been a moment earlier.
     st.active.lock().unwrap().clear();
+    st.heads.lock().unwrap().clear();
     st.done.store(st.total.load(Relaxed), Relaxed);
     let mut fin = filename::unique(target);
     if files.len() == 1 {
@@ -734,6 +735,10 @@ async fn sum_into(st: &Stats, jobs: &[(Request, Arc<Stats>)]) {
         st.resumable.store(true, Relaxed);
         let files: Vec<_> = jobs.iter().map(|(_, s)| (s.total.load(Relaxed), s.done.load(Relaxed), s.active.lock().unwrap().clone())).collect();
         *st.active.lock().unwrap() = chained(&files);
+        // The same offsets: the second file lies after the first.
+        let starts = jobs.iter().scan(0, |at, (_, s)| Some(std::mem::replace(at, *at + s.total.load(Relaxed))));
+        *st.heads.lock().unwrap() =
+            starts.zip(jobs).flat_map(|(at, (_, s))| s.heads.lock().unwrap().iter().map(|h| at + h).collect::<Vec<_>>()).collect();
         *st.bottleneck.lock().unwrap() = *jobs[0].1.bottleneck.lock().unwrap();
         sleep(Duration::from_millis(200)).await;
     }

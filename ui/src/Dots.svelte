@@ -1,8 +1,8 @@
 <script>
   // The whole file as a field of dots, the same picture as the site: each dot fills as its part arrives, and a
-  // ring marks where every lane is writing right now. Between two reports the dots glide instead of jumping.
+  // thin ring marks where a connection is writing right now. Between two reports the dots glide instead of jumping.
   import { ms } from './motion.js';
-  let { total, done, active } = $props();
+  let { total, done, active, heads: at = [] } = $props();
   const COLS = 24, ROWS = 10, N = COLS * ROWS;
   let canvas = $state();
   const shown = new Float64Array(N);
@@ -18,7 +18,8 @@
       for (let k = 0; k < N; k++) fill[k] = Math.max(0, Math.min(1, done / size - k));
     }
     goal = fill;
-    heads = new Set((active ?? []).filter(([p, e]) => e > p).map(([p]) => Math.min(N - 1, Math.floor(p / size))));
+    // Only where a connection writes: an unfinished piece nobody has taken is just a grey dot.
+    heads = new Set((at ?? []).map((p) => Math.min(N - 1, Math.floor(p / size))));
     if (fresh || !ms(1)) shown.set(goal);
     fresh = false;
     if (canvas && !raf) raf = requestAnimationFrame(frame);
@@ -44,7 +45,7 @@
     const r = devicePixelRatio, w = Math.round(canvas.clientWidth * r), h = Math.round(canvas.clientHeight * r);
     if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
     const g = canvas.getContext('2d'), css = getComputedStyle(canvas);
-    const [on, off, ink] = [css.color, css.getPropertyValue('--track'), css.getPropertyValue('--text')];
+    const [on, off] = [css.color, css.getPropertyValue('--track')];
     const step = w / COLS, row = h / ROWS, rad = Math.min(step, row) * 0.3;
     g.clearRect(0, 0, w, h);
     for (let k = 0; k < N; k++) {
@@ -61,10 +62,11 @@
         g.fill();
       }
       if (heads.has(k)) {
-        g.strokeStyle = ink;
-        g.lineWidth = 1.6 * r;
+        // Thin and inside the gap between dots, so many connections do not crowd the picture.
+        g.strokeStyle = on;
+        g.lineWidth = r;
         g.beginPath();
-        g.arc(x, y, rad + 2 * r, 0, 7);
+        g.arc(x, y, Math.min(rad + 1.5 * r, Math.min(step, row) / 2 - r), 0, 7);
         g.stroke();
       }
     }

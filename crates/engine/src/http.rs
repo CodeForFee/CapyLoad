@@ -541,6 +541,7 @@ async fn single(
 ) -> Result<(), Error> {
     let waited = AtomicU64::new(0);
     st.active.lock().unwrap().clear();
+    st.heads.lock().unwrap().clear();
     let mut tries = 0;
     loop {
         let run = async {
@@ -715,7 +716,11 @@ async fn ranged(
         tune.tick(&ctx, max);
         st.conns.store(ctx.conns.load(Relaxed) as u32, Relaxed);
         st.done.store(ctx.disk.written(), Relaxed);
-        *st.active.lock().unwrap() = ctx.plan.lock().unwrap().pending();
+        {
+            let plan = ctx.plan.lock().unwrap();
+            *st.active.lock().unwrap() = plan.pending();
+            *st.heads.lock().unwrap() = plan.heads();
+        }
         if saved.elapsed() > CHECKPOINT && saving.as_ref().is_none_or(|h| h.is_finished()) {
             saved = Instant::now();
             let (cp, save) = (ctx.disk.checkpointer(), save.clone());
@@ -737,6 +742,7 @@ async fn ranged(
     st.done.store(done.total(), Relaxed);
     // Between two attempts the picture stays what is really on disk.
     *st.active.lock().unwrap() = done.missing(total);
+    st.heads.lock().unwrap().clear();
     if done.0 == [(0, total)] || total == 0 {
         return Ok(());
     }
@@ -842,12 +848,16 @@ struct Tuner {
     settled: bool,
     /// The server objected before: from now on grow one at a time, after longer and longer pauses.
     pause: u64,
+    /// The rate at the previous look.
+    last: f64,
+    /// Each stream is held to a speed of its own by the server.
+    capped: bool,
 }
 
 impl Default for Tuner {
     fn default() -> Self {
         let now = Instant::now();
-        Tuner { at: now, bytes: 0, waited: 0, base: 0.0, prev: 0, hold: now, flat: 0, settled: false, pause: 0 }
+        Tuner { at: now, bytes: 0, waited: 0, base: 0.0, prev: 0, hold: now, flat: 0, settled: false, pause: 0, last: 0.0, capped: false }
     }
 }
 
@@ -865,6 +875,12 @@ impl Tuner {
         let blocked = (waited - self.waited) as f64 / 1e6 / dt / conns as f64;
         (self.at, self.bytes, self.waited) = (Instant::now(), bytes, waited);
         ctx.avg.store((rate / conns as f64) as u64, Relaxed);
+        // A new connection speeds up for seconds on a long path (TCP slow start). Judged while it climbs, that looks
+        // like the gain of more connections, and splitting its work only starts more climbs: wait for the level.
+        let climbing = rate > self.last * 1.25;
+        self.last = rate;
+        // A test costs a split and a fresh climb; with little left it cannot pay that back.
+        let left = ctx.total.saturating_sub(ctx.disk.written()) as f64 / rate.max(1.0);
 
         let mut target = ctx.target.load(Relaxed);
         let throttled = ctx.throttled.lock().unwrap().take();
@@ -881,8 +897,11 @@ impl Tuner {
             limit = Bottleneck::Server;
         } else if blocked > 0.3 {
             limit = Bottleneck::Disk; // more connections would only queue up behind it
-        } else if Instant::now() >= self.hold && conns >= target {
+        } else if Instant::now() >= self.hold && conns >= target && (self.capped || !climbing) && left > 2.0 {
             if rate > self.base * 1.05 {
+                // A doubling that almost doubled the rate: the server caps each stream, new ones reach that cap at
+                // once, and there is no climb to wait for any more.
+                self.capped |= self.base > 0.0 && rate > self.base * 1.7;
                 (self.base, self.prev) = (rate, target);
                 (self.flat, self.settled) = (0, false);
                 target = match target {
