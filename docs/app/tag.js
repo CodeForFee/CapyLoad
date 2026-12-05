@@ -5,10 +5,11 @@
   if (globalThis.capyAlive?.()) return;
   globalThis.capyAlive = () => !!chrome.runtime?.id;
   const MIN_W = 220, MIN_H = 130, GAP = 10;
-  const POST = /\/(reel|reels|videos|video|status|shorts|p|clip|clips|embed)\/[\w.-]+|\/watch\/?\?(.*&)?v=/;
+  const POST = /\/(reel|reels|videos|video|status|shorts|p|clip|clips|embed)\/[\w.-]+|\/watch\/?\?(.*&)?v=|\/bangumi\/play\/(ep|ss)\d+/;
   const gone = new WeakMap(); // video -> the address it was hidden with
+  const shown = new Map(); // post or stream -> what its panel offered, oldest first
   // These keep controls of their own in the corner; there the bar goes to the middle.
-  const MID = /(^|\.)(facebook|youtube|tiktok)\.com$/.test(location.hostname);
+  const MID = /(^|\.)(facebook|youtube|tiktok|bilibili)\.com$/.test(location.hostname);
   let conf, stale = false, host, root, tag, menu, pip, target, warmed = null, asked = 0, open = false, queued = false, mouse = [-1, -1], moved = 0, listed = 0, closing = 0;
   const still = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -17,7 +18,8 @@
     const tiktok = /(^|\.)tiktok\.com$/.test(location.hostname) && v.closest('[id^="xgwrapper-"]')?.id.match(/-(\d{10,})$/);
     if (tiktok) return `https://www.tiktok.com/@_/video/${tiktok[1]}`;
     // Here the address bar is right, and the links around the player lead to other videos.
-    if (/(^|\.)youtube\.com$/.test(location.hostname) && POST.test(location.href) && !v.closest('#inline-preview-player, ytd-video-preview')) return location.href;
+    const main = /(^|\.)youtube\.com$/.test(location.hostname) ? !v.closest('#inline-preview-player, ytd-video-preview') : /(^|\.)bilibili\.com$/.test(location.hostname) && !!v.closest('#bilibili-player');
+    if (main && POST.test(location.href)) return location.href;
     for (let el = v, n = 0; el && n < 30; el = el.parentElement, n++) {
       // Shared with other videos: a link in here may be another one's.
       if (el.querySelectorAll('video').length > 1) break;
@@ -285,16 +287,22 @@
     menu.hidden = false;
     root.classList.add('open');
     tag.setAttribute('aria-expanded', 'true');
-    frame(w.looking, ...[0, 1, 2, 3].map(() => el('div', 'wait')));
-    place();
     const ask = question(v), send = (more) => chrome.runtime.sendMessage({ ...ask, ...more }).catch(() => null);
     // Every reading adds what it found: the player's, the page's own and the app's, so the list ends up
     // with every size any of them knows. Rows appear as they arrive; the wait bar stays until the last.
     // The app's reading of a bare stream (not the page) only counts when nothing better is known.
-    let have = null;
+    // Opened again, the video starts from what was offered before: rows can be added, never lost or swapped.
+    const id = ask.page ?? ask.src;
+    let have = shown.get(id) ?? null;
+    if (have) list(have, true);
+    else frame(w.looking, ...[0, 1, 2, 3].map(() => el('div', 'wait')));
+    place();
     const add = (r, waiting) => {
       if (mine !== asked || !r?.ok || !r.options?.length) return;
       have = have ? { ...have, ...r, title: r.title || have.title, old: r.old || have.old, options: joined(have.options, r.options) } : r;
+      shown.delete(id);
+      shown.set(id, have);
+      if (shown.size > 30) shown.delete(shown.keys().next().value);
       list(have, waiting);
     };
     const first = await send({ quick: true });
@@ -311,7 +319,11 @@
   function joined(a, b) {
     const key = (o) => (o.group === 'audio' ? `a:${o.ext}` : o.group === 'subs' ? `s:${o.name}` : `v:${o.height || o.name || ''}:${o.fps > 40 ? o.fps : ''}`);
     const by = new Map(a.map((o) => [key(o), o]));
-    for (const o of b) by.set(key(o), { ...o, size: o.size || by.get(key(o))?.size });
+    for (const o of b) {
+      // A size shown stays, unless a stated one comes for a worked-out one: the list must not flicker.
+      const old = by.get(key(o)), keep = old?.size && (!o.size || o.approx || !old.approx);
+      by.set(key(o), keep ? { ...o, size: old.size, approx: old.approx } : o);
+    }
     const order = { video: 0, audio: 1, subs: 2 };
     return [...by.values()].sort((x, y) => order[x.group ?? 'video'] - order[y.group ?? 'video'] || (x.group ? 0 : (y.height || 0) - (x.height || 0) || (y.fps || 0) - (x.fps || 0)));
   }
@@ -337,6 +349,7 @@
       parts.push(h, ...rows.map((o) => row(o, group, n++)));
     }
     if (waiting) parts.push(el('div', 'wait'));
+    if (r.need) parts.push(el('p', 'note', (r.need.premium ? w.needPremium : w.needLogin).replace('$1', r.need.names)));
     if (r.old) parts.push(el('p', 'note', w.oldApp));
     frame(r.title, ...parts);
     listed = performance.now();
@@ -358,7 +371,7 @@
     name.textContent = group === 'subs' ? o.name : group === 'audio' ? (o.ext === 'mp3' ? 'MP3' : w.original) : o.name || called(o.height, w);
     const extra = o.fps > 40 ? `${o.fps}fps` : o.auto ? w.autoSub : '';
     if (extra) name.append(el('i', '', extra));
-    const detail = [o.size ? size(o.size) : '', group === 'video' ? (o.height ? `${o.height}p` : '') : o.kbps ? `${o.kbps}kbps` : ''].filter(Boolean).join(' · ');
+    const detail = [o.size ? `${o.approx ? '≈ ' : ''}${size(o.size)}` : '', group === 'video' ? (o.height ? `${o.height}p` : '') : o.kbps ? `${o.kbps}kbps` : ''].filter(Boolean).join(' · ');
     b.append(name, el('span', '', o.ext ? `.${o.ext}` : ''), el('span', '', detail));
     b.onclick = async (e) => {
       // A row that just moved into place under the pointer is not what the press was aimed at.
