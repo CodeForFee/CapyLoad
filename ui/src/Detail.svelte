@@ -22,28 +22,54 @@
   $effect(() => {
     const h = item && app.hist[item.id];
     if (!canvas || !h?.length) return;
-    const data = h.slice(-120);
+    // The last 30 seconds, from the moment data first flowed: the wait before it is no part of the picture.
+    const from = Math.max(h.length - 120, h.findIndex((v) => v > 0));
+    const raw = from < 0 ? [] : h.slice(from);
     const r = devicePixelRatio, w = (canvas.width = canvas.clientWidth * r), ht = (canvas.height = canvas.clientHeight * r);
-    const g = canvas.getContext('2d'), color = getComputedStyle(canvas).color;
-    const top = Math.max(...data, 1) * 1.2;
-    const pts = data.map((v, k) => [w - (data.length - 1 - k) * (w / 119), ht - 2 - (v / top) * (ht - 4)]);
-    g.beginPath();
-    g.moveTo(...pts[0]);
-    for (let k = 1; k < pts.length; k++) {
-      const [x0, y0] = pts[k - 1], [x1, y1] = pts[k], m = (x0 + x1) / 2;
-      g.bezierCurveTo(m, y0, m, y1, x1, y1);
-    }
+    const g = canvas.getContext('2d');
+    g.clearRect(0, 0, w, ht);
+    if (raw.length < 2) return;
+    // Four reports a second jitter; a short running mean shows the trend without hiding a real drop.
+    const data = raw.map((_, k) => {
+      const part = raw.slice(Math.max(0, k - 3), k + 4);
+      return part.reduce((s, v) => s + v, 0) / part.length;
+    });
+    const color = getComputedStyle(canvas).color;
+    const top = Math.max(...data, 1) * 1.3, pad = 6 * r;
+    const pts = data.map((v, k) => [(k / (data.length - 1)) * (w - pad), ht - 3 * r - (v / top) * (ht - pad - 3 * r)]);
+    const path = () => {
+      g.beginPath();
+      g.moveTo(...pts[0]);
+      for (let k = 1; k < pts.length; k++) {
+        const [x0, y0] = pts[k - 1], [x1, y1] = pts[k], m = (x0 + x1) / 2;
+        g.bezierCurveTo(m, y0, m, y1, x1, y1);
+      }
+    };
+    path();
+    g.lineTo(pts.at(-1)[0], ht);
+    g.lineTo(0, ht);
+    const fill = g.createLinearGradient(0, 0, 0, ht);
+    fill.addColorStop(0, color);
+    fill.addColorStop(1, 'transparent');
+    g.globalAlpha = 0.18;
+    g.fillStyle = fill;
+    g.fill();
+    g.globalAlpha = 1;
+    path();
     g.strokeStyle = color;
     g.lineWidth = 2 * r;
     g.lineCap = g.lineJoin = 'round';
     g.stroke();
-    g.lineTo(w, ht);
-    g.lineTo(pts[0][0], ht);
-    const fill = g.createLinearGradient(0, 0, 0, ht);
-    fill.addColorStop(0, color);
-    fill.addColorStop(1, 'transparent');
-    g.globalAlpha = 0.22;
-    g.fillStyle = fill;
+    // Now: a dot with a soft halo at the end of the line.
+    const [x, y] = pts.at(-1);
+    g.fillStyle = color;
+    g.globalAlpha = 0.2;
+    g.beginPath();
+    g.arc(x, y, 6 * r, 0, 7);
+    g.fill();
+    g.globalAlpha = 1;
+    g.beginPath();
+    g.arc(x, y, 3 * r, 0, 7);
     g.fill();
   });
 </script>
