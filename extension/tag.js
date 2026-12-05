@@ -5,10 +5,10 @@
   if (globalThis.capyAlive?.()) return;
   globalThis.capyAlive = () => !!chrome.runtime?.id;
   const MIN_W = 220, MIN_H = 130, GAP = 10;
-  const POST = /\/(reel|reels|videos|video|status|shorts|p|clip|clips|embed)\/[\w.-]+|\/watch\/?\?(.*&)?v=/;
+  const POST = /\/(reel|reels|videos|video|status|shorts|p|clip|clips|embed)\/[\w.-]+|\/watch\/?\?(.*&)?v=|\/bangumi\/play\/(ep|ss)\d+/;
   const gone = new WeakMap(); // video -> the address it was hidden with
   // These keep controls of their own in the corner; there the bar goes to the middle.
-  const MID = /(^|\.)(facebook|youtube|tiktok)\.com$/.test(location.hostname);
+  const MID = /(^|\.)(facebook|youtube|tiktok|bilibili)\.com$/.test(location.hostname);
   let conf, stale = false, host, root, tag, menu, pip, target, warmed = null, asked = 0, open = false, queued = false, mouse = [-1, -1], moved = 0, listed = 0, closing = 0;
   const still = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -17,7 +17,8 @@
     const tiktok = /(^|\.)tiktok\.com$/.test(location.hostname) && v.closest('[id^="xgwrapper-"]')?.id.match(/-(\d{10,})$/);
     if (tiktok) return `https://www.tiktok.com/@_/video/${tiktok[1]}`;
     // Here the address bar is right, and the links around the player lead to other videos.
-    if (/(^|\.)youtube\.com$/.test(location.hostname) && POST.test(location.href) && !v.closest('#inline-preview-player, ytd-video-preview')) return location.href;
+    const main = /(^|\.)youtube\.com$/.test(location.hostname) ? !v.closest('#inline-preview-player, ytd-video-preview') : /(^|\.)bilibili\.com$/.test(location.hostname) && !!v.closest('#bilibili-player');
+    if (main && POST.test(location.href)) return location.href;
     for (let el = v, n = 0; el && n < 30; el = el.parentElement, n++) {
       // Shared with other videos: a link in here may be another one's.
       if (el.querySelectorAll('video').length > 1) break;
@@ -337,6 +338,7 @@
       parts.push(h, ...rows.map((o) => row(o, group, n++)));
     }
     if (waiting) parts.push(el('div', 'wait'));
+    if (r.need) parts.push(el('p', 'note', (r.need.premium ? w.needPremium : w.needLogin).replace('$1', r.need.names)));
     if (r.old) parts.push(el('p', 'note', w.oldApp));
     frame(r.title, ...parts);
     listed = performance.now();

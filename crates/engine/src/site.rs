@@ -6,10 +6,11 @@ use crate::{CancellationToken, Error, Stats, facebook, filename, platform};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
@@ -72,15 +73,64 @@ fn selector(format: &str) -> String {
     }
 }
 
-fn ytdlp(tools: &Tools, req: &Request) -> Result<Command, Error> {
+/// yt-dlp, and the cookie file it reads, deleted when this goes.
+struct Ytdlp(Command, Option<PathBuf>);
+
+impl Deref for Ytdlp {
+    type Target = Command;
+    fn deref(&self) -> &Command {
+        &self.0
+    }
+}
+
+impl DerefMut for Ytdlp {
+    fn deref_mut(&mut self) -> &mut Command {
+        &mut self.0
+    }
+}
+
+impl Drop for Ytdlp {
+    fn drop(&mut self) {
+        if let Some(p) = &self.1 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+/// The browser's cookies as a file yt-dlp reads, for every host of the site: a Cookie header would reach only the page's,
+/// and Bilibili hands out the better qualities from api.bilibili.com.
+fn jar(cookie: &str) -> Result<PathBuf, Error> {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let path = std::env::temp_dir().join(format!("capyload-{}-{}.txt", std::process::id(), N.fetch_add(1, Relaxed)));
+    std::fs::write(&path, netscape(cookie, ".bilibili.com"))?;
+    Ok(path)
+}
+
+fn netscape(cookie: &str, domain: &str) -> String {
+    let mut s = String::from("# Netscape HTTP Cookie File\n");
+    for (k, v) in cookie.split(';').filter_map(|p| p.trim().split_once('=')) {
+        // One cookie a line, its fields split by tabs.
+        if !k.is_empty() && ![k, v].iter().any(|x| x.contains(['\t', '\r', '\n'])) {
+            s += &format!("{domain}\tTRUE\t/\tFALSE\t0\t{k}\t{v}\n");
+        }
+    }
+    s
+}
+
+fn ytdlp(tools: &Tools, req: &Request) -> Result<Ytdlp, Error> {
+    let bili = is_bilibili(&req.urls[0]);
     let mut c = command(&tools.ytdlp()?);
     // No config files: a user's global yt-dlp options must not change what we run.
     c.args(["--ignore-config", "--no-warnings", "--no-progress", "--no-colors", "--socket-timeout", "20"]);
+    // Not the console's code page: titles in any script, in messages and in the path it prints.
+    c.args(["--encoding", "utf-8"]);
     // Only ours: yt-dlp would otherwise pick up whatever is installed.
     c.args(["--no-js-runtimes", "--js-runtimes", &tools.js()?]);
     c.arg("--ffmpeg-location").arg(tools.ffmpeg()?);
-    // Same picture size: take what every Windows player understands.
-    c.args(["-S", "res,fps,vcodec:h264,acodec:aac"]);
+    // Same picture size: take what every Windows player understands. Bilibili's frame rates differ by a hair
+    // between codecs (14.925 against 15.009), so there the codec counts first.
+    // ponytail: an HEVC-only 60fps size there loses to H.264 at 30; compare rounded rates if that matters.
+    c.args(["-S", if bili { "res,vcodec:h264,fps,acodec:aac" } else { "res,fps,vcodec:h264,acodec:aac" }]);
     if let Some(p) = &req.proxy {
         c.args(["--proxy", p]);
     }
@@ -89,7 +139,16 @@ fn ytdlp(tools: &Tools, req: &Request) -> Result<Command, Error> {
             c.args(["--referer", v]);
         }
     }
-    Ok(c)
+    if bili {
+        c.args(["--http-chunk-size", "10M"]);
+    }
+    // ponytail: only Bilibili gets the browser's sign-in; give other sites theirs when one keeps sizes for accounts.
+    let cookie = req.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("cookie")).filter(|_| bili);
+    let jar = cookie.map(|(_, v)| jar(v)).transpose()?;
+    if let Some(j) = &jar {
+        c.arg("--cookies").arg(j);
+    }
+    Ok(Ytdlp(c, jar))
 }
 
 /// yt-dlp's last ERROR line is written for humans.
@@ -99,7 +158,7 @@ fn failure(stderr: &[u8]) -> Error {
     Error::Other(line.trim_start_matches("ERROR: ").chars().take(300).collect())
 }
 
-async fn run_json(mut c: Command, url: &str, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
+async fn run(mut c: Ytdlp, url: &str, cancel: &CancellationToken) -> Result<Output, Error> {
     // "--": a link can never be read as an option.
     let run = c.arg("--").arg(url).stdout(Stdio::piped()).stderr(Stdio::piped()).output();
     let out = tokio::select! {
@@ -109,15 +168,15 @@ async fn run_json(mut c: Command, url: &str, cancel: &CancellationToken) -> Resu
     if !out.status.success() {
         return Err(failure(&out.stderr));
     }
-    Ok(out.stdout)
+    Ok(out)
 }
 
 /// Run yt-dlp; when it fails, the site has probably changed: refresh yt-dlp and try once more.
-async fn extract(tools: &Tools, req: &Request, args: &[&str], cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
+async fn extract(tools: &Tools, req: &Request, args: &[&str], cancel: &CancellationToken) -> Result<Output, Error> {
     let once = async || {
         let mut c = ytdlp(tools, req)?;
         c.args(args);
-        run_json(c, &req.urls[0], cancel).await
+        run(c, &req.urls[0], cancel).await
     };
     match once().await {
         Err(e @ Error::Other(_)) if !e.to_string().contains("DRM") => match tools.refresh_ytdlp().await {
@@ -128,9 +187,25 @@ async fn extract(tools: &Tools, req: &Request, args: &[&str], cancel: &Cancellat
     }
 }
 
-fn is_youtube(url: &str) -> bool {
+fn on(url: &str, sites: &[&str]) -> bool {
     let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
-    ["youtube.com", "youtu.be"].iter().any(|s| host == *s || host.ends_with(&format!(".{s}")))
+    sites.iter().any(|s| host == *s || host.ends_with(&format!(".{s}")))
+}
+
+fn is_youtube(url: &str) -> bool {
+    on(url, &["youtube.com", "youtu.be"])
+}
+
+fn is_bilibili(url: &str) -> bool {
+    on(url, &["bilibili.com", "b23.tv"])
+}
+
+/// What yt-dlp says Bilibili kept back: `Format(s) 4K 超高清, 1080P 60帧 are missing; you have to become a premium member ...`.
+fn need(stderr: &str) -> Option<Need> {
+    let line = stderr.lines().find(|l| l.contains(" are missing; you have to "))?;
+    let (names, why) = line.split_once("Format(s) ")?.1.split_once(" are missing; you have to ")?;
+    let why = why.split(" to download").next().unwrap_or(why);
+    Some(Need { names: names.trim().chars().take(200).collect(), premium: !why.contains("login") })
 }
 
 /// Everything about one video. `careful` skips the short cuts, for when what they gave did not work.
@@ -149,13 +224,20 @@ async fn read(tools: &Tools, req: &Request, careful: bool, cancel: &Cancellation
         // This client's addresses need no JavaScript, which is most of the waiting.
         let mut c = ytdlp(tools, req)?;
         c.args(["--extractor-args", "youtube:player_client=visionos", "-J", "--no-playlist"]);
-        match run_json(c, url, cancel).await {
-            Ok(out) if serde_json::from_slice::<Value>(&out).is_ok_and(|v| usable(&v).iter().any(|f| f["height"].is_u64())) => return Ok(out),
+        match run(c, url, cancel).await {
+            Ok(out) if serde_json::from_slice::<Value>(&out.stdout).is_ok_and(|v| usable(&v).iter().any(|f| f["height"].is_u64())) => return Ok(out.stdout),
             Err(Error::Paused) => return Err(Error::Paused),
             _ => {}
         }
     }
-    extract(tools, req, &["-J", "--no-playlist"], cancel).await
+    if !is_bilibili(url) {
+        return Ok(extract(tools, req, &["-J", "--no-playlist"], cancel).await?.stdout);
+    }
+    // Only a talkative run says which qualities need an account.
+    let out = extract(tools, req, &["-J", "--no-playlist", "-v"], cancel).await?;
+    let mut v = parse_info(&out.stdout)?;
+    v["capy_need"] = serde_json::to_value(need(&String::from_utf8_lossy(&out.stderr))).unwrap_or_default();
+    serde_json::to_vec(&v).map_err(|e| Error::Other(e.to_string()))
 }
 
 /// Formats worth offering, worst first. A copy with the site's mark burnt in is not.
@@ -205,17 +287,39 @@ fn pick(v: &Value, format: &str) -> Option<Vec<Format>> {
 
 /// Titles and links behind a page; a single video yields one entry.
 pub async fn list(tools: &Tools, req: &Request) -> Result<Vec<Entry>, Error> {
-    let out = extract(tools, req, &["-J", "--flat-playlist"], &CancellationToken::new()).await?;
-    let v: Value = serde_json::from_slice(&out).map_err(|e| Error::Other(e.to_string()))?;
-    let entry = |v: &Value| {
+    let mut req = req.clone();
+    req.urls[0] = whole(&req.urls[0]);
+    let out = extract(tools, &req, &["-J", "--flat-playlist"], &CancellationToken::new()).await?;
+    let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| Error::Other(e.to_string()))?;
+    Ok(entries(&v))
+}
+
+/// A Bilibili video in parts: the link to one part (`?p=2`) lists only that part.
+fn whole(url: &str) -> String {
+    let Ok(mut u) = url::Url::parse(url) else { return url.into() };
+    if !is_bilibili(url) || !u.query_pairs().any(|(k, _)| k == "p") {
+        return url.into();
+    }
+    let keep: Vec<(String, String)> = u.query_pairs().filter(|(k, _)| k != "p").map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+    u.set_query(None);
+    if !keep.is_empty() {
+        u.query_pairs_mut().extend_pairs(keep);
+    }
+    u.into()
+}
+
+fn entries(v: &Value) -> Vec<Entry> {
+    // Parts listed without their names (Bilibili's) are called after the whole.
+    let whole = v["title"].as_str().filter(|t| !t.is_empty());
+    let entry = |(i, v): (usize, &Value)| {
         let url = v["webpage_url"].as_str().or(v["url"].as_str())?;
-        let title = v["title"].as_str().unwrap_or(url);
-        (url.starts_with("http://") || url.starts_with("https://")).then(|| Entry { url: url.into(), title: title.into() })
+        let title = v["title"].as_str().map(String::from).or_else(|| whole.map(|w| format!("{w} · {}", i + 1))).unwrap_or(url.into());
+        (url.starts_with("http://") || url.starts_with("https://")).then(|| Entry { url: url.into(), title })
     };
-    Ok(match v["entries"].as_array() {
-        Some(a) => a.iter().filter_map(entry).collect(),
-        None => entry(&v).into_iter().collect(),
-    })
+    match v["entries"].as_array() {
+        Some(a) => a.iter().enumerate().filter_map(entry).collect(),
+        None => entry((0, v)).into_iter().collect(),
+    }
 }
 
 /// What a page's video can be downloaded as. `format` is what to pass back.
@@ -225,6 +329,16 @@ pub struct Choices {
     pub formats: Vec<Choice>,
     pub audio: Vec<Sound>,
     pub subs: Vec<Sub>,
+    /// Sizes the site keeps for accounts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub need: Option<Need>,
+}
+
+/// `names` as the site writes them; `premium`: a paid account, not only a signed-in one.
+#[derive(serde::Serialize, Deserialize, Debug, PartialEq)]
+pub struct Need {
+    pub names: String,
+    pub premium: bool,
 }
 
 /// `label` is the size as people say it: a tall video's short side.
@@ -266,8 +380,10 @@ type Page = (String, Instant, Arc<OnceCell<Vec<u8>>>);
 /// Pages read a moment ago. Addresses inside live for hours, so a few minutes is safe.
 static RECENT: Mutex<Vec<Page>> = Mutex::new(Vec::new());
 
+/// Signed in or not, a page offers other sizes.
 fn key(req: &Request) -> String {
-    format!("{} {}", req.proxy.as_deref().unwrap_or(""), req.urls[0])
+    let cookie = req.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("cookie")).map_or("", |h| h.1.as_str());
+    format!("{} {cookie} {}", req.proxy.as_deref().unwrap_or(""), req.urls[0])
 }
 
 fn recent(req: &Request) -> Arc<OnceCell<Vec<u8>>> {
@@ -354,7 +470,8 @@ fn offered(v: &Value) -> Option<Choices> {
     };
     let mut subs: Vec<Sub> = made.iter().filter(|(l, _)| *l != "live_chat").filter_map(|e| one(e, false)).take(30).collect();
     subs.extend(auto.iter().filter(|(l, _)| ["vi", "en"].contains(&l.as_str()) && !made.contains_key(*l)).filter_map(|e| one(e, true)));
-    Some(Choices { title: v["title"].as_str().unwrap_or("").into(), formats, audio, subs })
+    let need = Need::deserialize(&v["capy_need"]).ok();
+    Some(Choices { title: v["title"].as_str().unwrap_or("").into(), formats, audio, subs, need })
 }
 
 /// Goes into a yt-dlp format expression.
@@ -410,7 +527,7 @@ pub async fn download(
         let mut c = ytdlp(tools, req)?;
         c.args(["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", lang, "--convert-subs", "srt", "--no-playlist", "-o"]);
         c.arg(output_template(&dir.join(stem)));
-        run_json(c, &req.urls[0], cancel).await?;
+        run(c, &req.urls[0], cancel).await?;
         if !fin.is_file() {
             return Err(Error::Other("no subtitles in this language".into()));
         }
@@ -429,7 +546,10 @@ pub async fn download(
         if formats.len() > 1 || format == "mp3" {
             tools.ffmpeg()?; // before spending any bandwidth
         }
-        if !formats.iter().all(|f| matches!(f.protocol.as_deref(), Some("http" | "https")) && f.url.is_some()) {
+        // Bilibili's copies differ from server to server (validators, refusals) and its Akamai copy refuses an
+        // open range, so many connections over many addresses fail there: yt-dlp asks one server in closed pieces.
+        let plain = formats.iter().all(|f| matches!(f.protocol.as_deref(), Some("http" | "https")) && f.url.is_some());
+        if !plain || is_bilibili(&req.urls[0]) {
             break delegate(req, format, tools, &filename::unique(&target), st, cancel).await?;
         }
         let mut jobs = Vec::new();
@@ -463,7 +583,7 @@ pub async fn download(
         let mut c = ytdlp(tools, req)?;
         c.args(["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "vi,en", "--no-playlist", "-o"]);
         c.arg(output_template(&fin.with_extension("")));
-        let _ = run_json(c, &req.urls[0], cancel).await;
+        let _ = run(c, &req.urls[0], cancel).await;
     }
     finish(&fin, &req.urls[0], st)?;
     Ok(fin)
@@ -667,6 +787,28 @@ mod tests {
         assert_eq!(chained(&[(100, 40, vec![(10, 50), (80, 100)]), (30, 5, vec![])]), [(10, 50), (80, 100), (105, 130)]);
         assert_eq!(chained(&[(100, 100, vec![]), (30, 10, vec![(10, 30)])]), [(110, 130)]);
         assert!(chained(&[(100, 100, vec![]), (30, 30, vec![])]).is_empty());
+    }
+
+    #[test]
+    fn bilibili() {
+        let line = "[BiliBili] Format(s) 4K 超高清, 1080P 60帧 are missing; you have to become a premium member to download them. Use --cookies for the authentication.";
+        assert_eq!(need(&format!("[debug] x
+{line}
+")), Some(Need { names: "4K 超高清, 1080P 60帧".into(), premium: true }));
+        assert_eq!(need("Format(s) 720P 60帧 are missing; you have to login or become a premium member to download them.").map(|n| n.premium), Some(false));
+        assert_eq!(need("[debug] nothing kept back"), None);
+        let c = offered(&json!({"formats":[{"vcodec":"avc1","acodec":"none","height":1080}], "capy_need": {"names": "4K", "premium": true}})).unwrap();
+        assert_eq!(c.need.map(|n| n.names), Some("4K".into()));
+        assert_eq!(netscape("SESSDATA=a%2Cb; bad=x	y; buvid3=c=d", ".bilibili.com"), "# Netscape HTTP Cookie File
+.bilibili.com	TRUE	/	FALSE	0	SESSDATA	a%2Cb
+.bilibili.com	TRUE	/	FALSE	0	buvid3	c=d
+");
+        assert_eq!(whole("https://www.bilibili.com/video/BV1x?p=2&vd_source=z"), "https://www.bilibili.com/video/BV1x?vd_source=z");
+        assert_eq!(whole("https://www.bilibili.com/video/BV1x?p=2"), "https://www.bilibili.com/video/BV1x");
+        assert_eq!(whole("https://www.youtube.com/watch?v=1&p=2"), "https://www.youtube.com/watch?v=1&p=2");
+        let l = entries(&json!({"title": "Course", "entries": [{"url": "https://www.bilibili.com/video/BV1x?p=1"}, {"url": "https://h/b", "title": "Own"}, {"url": "file:///c"}]}));
+        assert_eq!(l.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Course · 1", "Own"]);
+        assert!(is_bilibili("https://b23.tv/x") && is_bilibili("https://m.bilibili.com/video/BV1") && !is_bilibili("https://notbilibili.com/"));
     }
 
     #[test]

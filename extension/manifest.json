@@ -6,7 +6,7 @@
   "default_locale": "en",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6YvLmID7WSqxN9pl2Qm+wmezv9YCWDVHmgCarEOXmrq4VLfJ9gzl4YRy8rlHz0fw6QdMTZjnnP30Ue3eIuCp+IhN+b+LvKTVTfRgYygMLFwq7cSPm8P/qwYTFTBrBmE4z4z5W7wQkxynsMwUnkrbW3xsdL5Ct9MAdkKDKr9//+2amMkseqc1ufSzZaqQPnHzZwA1H0GVtIgTxq8eVVIv+d8mNdNV/5rC1Yp4cg4Cy1kVQZ9EbtsPw3cWTad9UKOH+v4hWGJ2CbaP9ovPq+1GT3LkavwuIyBS22gytYxA/kYDeWijtZcAO+C1SMvr5okY3+yAnrYJZujUA6Sa2sRMCwIDAQAB",
   "minimum_chrome_version": "120",
-  "permissions": ["downloads", "nativeMessaging", "webRequest", "storage", "contextMenus", "scripting", "activeTab"],
+  "permissions": ["downloads", "nativeMessaging", "webRequest", "storage", "contextMenus", "scripting", "activeTab", "cookies"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["facebook.js", "tag.js"], "all_frames": true, "run_at": "document_idle" }],
