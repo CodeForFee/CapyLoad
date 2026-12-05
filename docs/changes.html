@@ -72,7 +72,7 @@ header img { width: 36px; height: 36px; }
 .log { margin-top: clamp(56px, 9vh, 100px); border-top: 1.5px solid var(--ink); }
 .log article { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 8px 64px; padding: 34px 0 36px; border-bottom: 1px solid var(--line); scroll-margin-top: 20px; }
 .log h2 { font-size: clamp(36px, 4.4vw, 58px); font-variant-numeric: tabular-nums; }
-#next h2 { color: var(--amber); }
+.log article:first-child h2 { color: var(--amber); }
 .when p { margin-top: 10px; font-size: 16px; }
 .log ul { margin: 0; padding: 0; list-style: none; max-width: 38em; }
 .log li { position: relative; padding: 4px 0 4px 26px; }
@@ -111,13 +111,13 @@ footer { margin-top: 110px; padding-bottom: 36px; display: flex; flex-wrap: wrap
       <h1 data-en="What’s new">Có gì mới</h1>
       <p data-en="Every version of CapyLoad, newest first. The app finds updates by itself; the extension inside it updates along with it.">Mọi phiên bản của CapyLoad, mới nhất ở trên. Ứng dụng tự tìm bản mới, tiện ích đi kèm cập nhật theo.</p>
       <nav class="jump" aria-label="Phiên bản">
-        <a href="#next" data-en="Coming next">Sắp có</a><a href="#v0.3.2">0.3.2</a><a href="#v0.3.1">0.3.1</a><a href="#v0.3.0">0.3.0</a><a href="#v0.2.7">0.2.7</a><a href="#v0.2.6">0.2.6</a><a href="#v0.2.5">0.2.5</a><a href="#v0.2.4">0.2.4</a><a href="#v0.2.3">0.2.3</a><a href="#v0.2.2">0.2.2</a><a href="#v0.2.1">0.2.1</a><a href="#v0.2.0">0.2.0</a><a href="#v0.1.0">0.1.0</a>
+        <a href="#v0.3.3">0.3.3</a><a href="#v0.3.2">0.3.2</a><a href="#v0.3.1">0.3.1</a><a href="#v0.3.0">0.3.0</a><a href="#v0.2.7">0.2.7</a><a href="#v0.2.6">0.2.6</a><a href="#v0.2.5">0.2.5</a><a href="#v0.2.4">0.2.4</a><a href="#v0.2.3">0.2.3</a><a href="#v0.2.2">0.2.2</a><a href="#v0.2.1">0.2.1</a><a href="#v0.2.0">0.2.0</a><a href="#v0.1.0">0.1.0</a>
       </nav>
     </div>
 
     <div class="log">
-      <article id="next">
-        <div class="when"><h2 data-en="Coming next">Sắp có</h2><p class="dim" data-en="Done, not released yet">Đã làm xong, chưa phát hành</p></div>
+      <article id="v0.3.3">
+        <div class="when"><h2>0.3.3</h2><p class="dim" data-en="5 December 2026">5 tháng 12, 2026</p></div>
         <ul>
           <li data-en="<b>Bilibili.</b> Paste a bilibili.com or b23.tv link, including bangumi episodes and videos in parts (<code>?p=2</code>: the playlist view lists every part). The bar on videos works on Bilibili pages too.">
             <b>Bilibili.</b> Dán link bilibili.com hoặc b23.tv, kể cả tập phim bangumi và video nhiều phần (<code>?p=2</code>: xem danh sách phát là thấy mọi phần). Thanh tải trên video chạy cả trên trang Bilibili.</li>
