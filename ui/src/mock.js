@@ -27,6 +27,10 @@ let items = [
   make(6, NAMES[start][6], 'done', 8 * MB, 8 * MB),
   make(7, NAMES[start][7], 'done', 310 * MB, 310 * MB),
   make(8, NAMES[start][8], 'queued', 0, 1.4 * GB, { rate: 30 * MB }),
+  // One of each other kind of source, so the demo shows them.
+  make(9, 'debian-13.2.0-amd64-DVD-1.iso', 'done', 3.9 * GB, 3.9 * GB, { kind: 'torrent', url: 'magnet:?xt=urn:btih:capy&dn=debian-13.2.0-amd64-DVD-1.iso' }),
+  make(10, 'firmware-2026-11.bin', 'done', 64 * MB, 64 * MB, { kind: 'ftp', url: 'ftp://ftp.example.com/pub/firmware-2026-11.bin' }),
+  make(11, 'Big Buck Bunny.mp4', 'done', 276 * MB, 276 * MB, { kind: 'hls', url: 'https://stream.example.com/bunny/master.m3u8' }),
 ];
 if (query.has('empty')) items = [];
 const settings = {

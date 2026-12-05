@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CapyLoad: có gì mới</title>
+<meta name="description" content="Mọi phiên bản của CapyLoad, từ bản đầu tiên tới nay, và những gì sắp có.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="CapyLoad: có gì mới">
+<meta property="og:image" content="https://codeforfee.github.io/CapyLoad/icon.png">
+<meta property="og:url" content="https://codeforfee.github.io/CapyLoad/changes.html">
+<script>
+// The visitor's choice of theme, put on before anything is painted. Without one the CSS follows the system.
+let theme = 'system';
+function dress(t) {
+  theme = t === 'light' || t === 'dark' ? t : 'system';
+  const root = document.documentElement;
+  root.dataset.pick = theme;
+  if (theme === 'system') delete root.dataset.theme; else root.dataset.theme = theme;
+  document.querySelector('meta[name=color-scheme]').content = theme === 'system' ? 'light dark' : theme;
+}
+try { dress(localStorage.getItem('theme')); } catch { dress(); }
+</script>
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700;12..96,800&subset=vietnamese&display=swap">
+<style>
+/* Same colours and type as index.html. */
+:root { --paper: #fbfaf7; --ink: #1a1814; --dim: #6a665d; --amber: #b9650f; --sun: #f2b04e; --line: rgb(26 24 20 / .14); color-scheme: light; }
+:root[data-theme=dark] { --paper: #161412; --ink: #f4f0e8; --dim: #a29b8e; --amber: #eba44a; --sun: #f2b04e; --line: rgb(244 240 232 / .16); color-scheme: dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) { --paper: #161412; --ink: #f4f0e8; --dim: #a29b8e; --amber: #eba44a; --sun: #f2b04e; --line: rgb(244 240 232 / .16); color-scheme: dark; } }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+/* The two pages feel like one: the header stays, the rest fades over. */
+@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
+header { view-transition-name: head; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 18px/1.6 'Bricolage Grotesque', 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 1.5px; text-decoration-color: var(--amber); }
+:focus-visible { outline: 3px solid var(--amber); outline-offset: 4px; border-radius: 4px; }
+.in { width: min(1120px, 100% - 48px); margin-inline: auto; }
+h1, h2 { font-weight: 800; letter-spacing: -.035em; line-height: 1; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(46px, 8vw, 112px); }
+h2 { font-size: clamp(33px, 4.6vw, 60px); }
+h3 { font-size: 23px; line-height: 1.2; letter-spacing: -.02em; margin: 0; }
+p { margin: 0; text-wrap: pretty; }
+.dim { color: var(--dim); }
+
+header { display: flex; align-items: center; gap: 12px; padding: 26px 0; font-weight: 700; font-size: 19px; }
+header .home { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+header img { width: 36px; height: 36px; }
+#lang { font: inherit; font-size: 15px; font-weight: 700; color: inherit; background: none; border: 1.5px solid var(--line); border-radius: 99px; padding: 3px 14px 5px; cursor: pointer; transition: border-color .2s; }
+#lang:hover { border-color: var(--amber); }
+.prefs { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+#theme { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: inherit; background: none; border: 1.5px solid var(--line); border-radius: 99px; cursor: pointer; transition: border-color .2s, color .2s; }
+#theme:hover { border-color: var(--amber); color: var(--amber); }
+#theme [data-for] { display: none; }
+[data-pick=light] #theme [data-for=light], [data-pick=dark] #theme [data-for=dark], [data-pick=system] #theme [data-for=system] { display: grid; }
+#theme svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.back { font-weight: 500; font-size: 16px; margin-left: 10px; white-space: nowrap; }
+.gh { display: inline-grid; place-items: center; width: 32px; height: 32px; color: inherit; transition: color .2s; }
+.gh:hover { color: var(--amber); }
+.gh svg { width: 21px; height: 21px; fill: currentColor; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.top { padding-top: clamp(26px, 6vh, 70px); }
+.top > p { margin-top: 22px; max-width: 34em; font-size: clamp(18px, 1.7vw, 21px); line-height: 1.5; }
+.jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 30px; }
+.jump a { font-size: 16px; font-weight: 500; text-decoration: none; border: 1.5px solid var(--line); border-radius: 99px; padding: 4px 14px 6px; font-variant-numeric: tabular-nums; transition: border-color .2s; }
+.jump a:hover { border-color: var(--amber); }
+.jump a:first-child { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.log { margin-top: clamp(56px, 9vh, 100px); border-top: 1.5px solid var(--ink); }
+.log article { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 8px 64px; padding: 34px 0 36px; border-bottom: 1px solid var(--line); scroll-margin-top: 20px; }
+.log h2 { font-size: clamp(36px, 4.4vw, 58px); font-variant-numeric: tabular-nums; }
+#next h2 { color: var(--amber); }
+.when p { margin-top: 10px; font-size: 16px; }
+.log ul { margin: 0; padding: 0; list-style: none; max-width: 38em; }
+.log li { position: relative; padding: 4px 0 4px 26px; }
+.log li + li { margin-top: 8px; }
+.log li::before { content: ''; position: absolute; left: 2px; top: .72em; width: 9px; height: 9px; border-radius: 50%; background: var(--amber); }
+code { font: 500 .86em ui-monospace, 'Cascadia Mono', Consolas, monospace; background: var(--line); border-radius: 6px; padding: 2px 7px; }
+footer { margin-top: 110px; padding-bottom: 36px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 34px; font-size: 15px; color: var(--dim); }
+@media (max-width: 800px) {
+  body { font-size: 17px; }
+  .in { width: min(1120px, 100% - 36px); }
+  .prefs { gap: 8px; }
+  header { padding: 18px 0; }
+  .log article { grid-template-columns: minmax(0, 1fr); padding: 26px 0 28px; }
+  footer { margin-top: 80px; }
+}
+/* The logo leads home too. */
+@media (max-width: 430px) { .back { display: none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="in">
+  <header>
+    <a class="home" href="index.html"><img src="icon.png" alt="" width="36" height="36"> CapyLoad</a>
+    <div class="prefs">
+      <button type="button" id="theme"><span class="sr" data-en="Theme:">Giao diện:</span><span data-for="light"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 5.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6ZM8 1.2v1.3M8 13.5v1.3M1.2 8h1.3M13.5 8h1.3M3.2 3.2l.9.9M11.9 11.9l.9.9M12.8 3.2l-.9.9M4.1 11.9l-.9.9"/></svg><span class="sr" data-en="Light">Sáng</span></span><span data-for="dark"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 9.6A6 6 0 0 1 6.4 2.4a6 6 0 1 0 7.2 7.2Z"/></svg><span class="sr" data-en="Dark">Tối</span></span><span data-for="system"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.8h11a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1ZM5.5 13.6h5"/></svg><span class="sr" data-en="System">Hệ thống</span></span></button>
+      <button type="button" id="lang" aria-label="Switch to English">EN</button>
+    </div>
+    <a class="back" href="index.html"><span aria-hidden="true">←</span> <span data-en="Home">Trang chủ</span></a>
+    <a class="gh" href="https://github.com/CodeForFee/CapyLoad" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span class="sr" data-en="Source code on GitHub">Mã nguồn trên GitHub</span></a>
+  </header>
+
+  <main>
+    <div class="top">
+      <h1 data-en="What’s new">Có gì mới</h1>
+      <p data-en="Every version of CapyLoad, newest first. The app finds updates by itself; the extension inside it updates along with it.">Mọi phiên bản của CapyLoad, mới nhất ở trên. Ứng dụng tự tìm bản mới, tiện ích đi kèm cập nhật theo.</p>
+      <nav class="jump" aria-label="Phiên bản">
+        <a href="#next" data-en="Coming next">Sắp có</a><a href="#v0.3.2">0.3.2</a><a href="#v0.3.1">0.3.1</a><a href="#v0.3.0">0.3.0</a><a href="#v0.2.7">0.2.7</a><a href="#v0.2.6">0.2.6</a><a href="#v0.2.5">0.2.5</a><a href="#v0.2.4">0.2.4</a><a href="#v0.2.3">0.2.3</a><a href="#v0.2.2">0.2.2</a><a href="#v0.2.1">0.2.1</a><a href="#v0.2.0">0.2.0</a><a href="#v0.1.0">0.1.0</a>
+      </nav>
+    </div>
+
+    <div class="log">
+      <article id="next">
+        <div class="when"><h2 data-en="Coming next">Sắp có</h2><p class="dim" data-en="Done, not released yet">Đã làm xong, chưa phát hành</p></div>
+        <ul>
+          <li data-en="<b>Bilibili.</b> Paste a bilibili.com or b23.tv link, including bangumi episodes and videos in parts (<code>?p=2</code>: the playlist view lists every part). The bar on videos works on Bilibili pages too.">
+            <b>Bilibili.</b> Dán link bilibili.com hoặc b23.tv, kể cả tập phim bangumi và video nhiều phần (<code>?p=2</code>: xem danh sách phát là thấy mọi phần). Thanh tải trên video chạy cả trên trang Bilibili.</li>
+          <li data-en="Bilibili videos go through CapyLoad’s own engine with many connections: 56 MB in 3.9 seconds, against 14.5 seconds through yt-dlp.">Video Bilibili tải bằng chính bộ tải nhiều kết nối của CapyLoad: 56 MB trong 3,9 giây, thay vì 14,5 giây qua yt-dlp.</li>
+          <li data-en="Signed in to Bilibili in the browser? The higher qualities follow, and the bar says which ones need an account or Premium.">Đã đăng nhập Bilibili trên trình duyệt thì có luôn các chất lượng cao hơn, và thanh tải nói rõ cỡ nào cần tài khoản hay Premium.</li>
+          <li data-en="Sizes worked out from the bit rate show as “≈ 53 MB”; a size the site states always wins.">Kích cỡ ước tính từ bit-rate hiện là “≈ 53 MB”; kích cỡ do trang cho biết luôn được ưu tiên.</li>
+          <li data-en="Opening the bar again on the same video shows the same list, at once.">Mở lại thanh tải trên cùng một video thì thấy đúng danh sách cũ, hiện ngay.</li>
+          <li data-en="On pages with many videos the bar no longer picks up another post’s stream.">Trên trang có nhiều video, thanh tải không còn lấy nhầm luồng của bài khác.</li>
+          <li data-en="Videos with titles outside the Latin alphabet (Chinese, Japanese…) are found again after downloading.">Video có tên không phải chữ Latin (tiếng Trung, Nhật…) không còn bị lạc sau khi tải xong.</li>
+          <li data-en="A calmer speed graph: it starts when data first flows, shows the average and marks the present. The small new-download window shows the file, a full-width progress bar, the speed and a pause button.">Biểu đồ tốc độ êm hơn: bắt đầu từ lúc có dữ liệu, có đường trung bình và đánh dấu hiện tại. Cửa sổ nhỏ khi có lượt tải mới gọn lại: tên tệp, thanh tiến độ trọn bề ngang, tốc độ và nút tạm dừng.</li>
+          <li data-en="The segment picture rings only the pieces a connection is writing right now.">Bảng chấm phân đoạn chỉ khoanh những ô có kết nối đang ghi.</li>
+        </ul>
+      </article>
+
+      <article id="v0.3.2">
+        <div class="when"><h2>0.3.2</h2><p class="dim" data-en="5 December 2026">5 tháng 12, 2026</p></div>
+        <ul>
+          <li data-en="Servers that limit requests (HTTP 429) no longer stall a download for minutes: the app stops splitting and lets the connections already running finish. A real 105 MB file: 76 s before, 7 s now.">Máy chủ giới hạn số yêu cầu (lỗi 429) không còn làm lượt tải đứng hàng phút: app thôi chia nhỏ và để các kết nối đang chạy tải nốt. Một file 105 MB đo thật: trước 76 giây, giờ 7 giây.</li>
+          <li data-en="Downloads start with one connection and add more only when that is faster, so near, fast servers are no longer slowed down.">Lượt tải bắt đầu bằng một kết nối và chỉ mở thêm khi thấy nhanh hơn, nên máy chủ gần, nhanh (CDN lớn, mirror trong nước) không còn bị làm chậm.</li>
+        </ul>
+      </article>
+
+      <article id="v0.3.1">
+        <div class="when"><h2>0.3.1</h2><p class="dim" data-en="4 December 2026">4 tháng 12, 2026</p></div>
+        <ul>
+          <li data-en="The bar on a video is see-through glass, faint until you point at the video, and lists every size found.">Thanh tải trên video là kính trong, mờ khi chưa rê chuột vào video, và liệt kê mọi kích cỡ tìm được.</li>
+          <li data-en="The segment picture shows each connection’s lane and where it is writing.">Bảng chấm phân đoạn cho thấy làn của từng kết nối và chỗ nó đang ghi.</li>
+          <li data-en="Settings keep their title and buttons in place while you scroll.">Cài đặt giữ nguyên tiêu đề và nút bấm khi cuộn.</li>
+          <li data-en="No small window pops up when the app is already in front.">Không bật cửa sổ nhỏ khi ứng dụng đang mở sẵn phía trước.</li>
+        </ul>
+      </article>
+
+      <article id="v0.3.0">
+        <div class="when"><h2>0.3.0</h2><p class="dim" data-en="4 December 2026">4 tháng 12, 2026</p></div>
+        <ul>
+          <li data-en="Settings on one page. Speed and the number of downloads at once adjust by themselves; speed limit, hours and proxy are under Advanced.">Cài đặt gói trong một trang. Tốc độ và số lượt tải cùng lúc tự điều chỉnh; giới hạn tốc độ, khung giờ và proxy nằm trong Nâng cao.</li>
+          <li data-en="When the browser hands over a download: a small window in the corner, and the app opens. You choose which.">Khi trình duyệt gửi lượt tải sang: cửa sổ nhỏ ở góc màn hình và app mở lên. Chọn được kiểu hiện.</li>
+          <li data-en="The list is split into Video, Music, Images and Files.">Danh sách chia khu vực Video, Nhạc, Ảnh, Tệp.</li>
+          <li data-en="The segment picture stays true while reconnecting, and when picture and sound are fetched separately.">Bảng chấm phân đoạn đúng cả khi chờ kết nối lại và khi tải hình, tiếng riêng.</li>
+          <li data-en="Extension: buttons that say what they do, simpler settings, and the rest is automatic.">Tiện ích: nút có chữ nói rõ việc nó làm, cài đặt gọn hơn, phần còn lại tự động.</li>
+          <li data-en="Website: a download page of its own with first-time steps in pictures, and a light, dark and system switch.">Trang web: trang tải về riêng kèm hướng dẫn bằng hình, và công tắc sáng, tối, theo hệ thống.</li>
+        </ul>
+      </article>
+
+      <article id="v0.2.7">
+        <div class="when"><h2>0.2.7</h2><p class="dim" data-en="3 December 2026">3 tháng 12, 2026</p></div>
+        <ul>
+          <li data-en="The bar sits in the middle, at the top of the video, on YouTube and TikTok as it does on Facebook.">Thanh tải nằm giữa, phía trên video trên YouTube và TikTok, giống Facebook.</li>
+        </ul>
+      </article>
+
+      <article id="v0.2.6">
+        <div class="when"><h2>0.2.6</h2><p class="dim" data-en="3 December 2026">3 tháng 12, 2026</p></div>
+        <ul>
+          <li data-en="The app looks for updates by itself, from the tray too, and says so once per version.">App tự kiểm bản mới, kể cả khi nằm ở khay, và báo một lần cho mỗi bản.</li>
+          <li data-en="The extension updates together with the app: no zip, no reloading. It has its own update button too.">Tiện ích tự cập nhật cùng ứng dụng, không phải tải zip hay nạp lại. Có nút cập nhật ngay trong tiện ích.</li>
+          <li data-en="On Facebook the bar sits in the middle, clear of the volume control.">Trên Facebook, thanh tải nằm giữa, không đè nút âm lượng.</li>
+        </ul>
+      </article>
+
+      <article id="v0.2.5">
+        <div class="when"><h2>0.2.5</h2><p class="dim" data-en="3 December 2026">3 tháng 12, 2026</p></div>
+        <ul>
+          <li data-en="TikTok: paste a link, get the video without the logo.">TikTok: chỉ cần link, tải bản không logo.</li>
+          <li data-en="YouTube and Facebook are read much faster; a choice starts downloading at once.">YouTube và Facebook đọc nhanh hơn nhiều; chọn xong là tải ngay.</li>
+          <li data-en="The bar stays inside its video and never covers a site’s menu.">Thanh tải nằm gọn trong khung video, không che menu của trang.</li>
+          <li data-en="Facebook: the extension reads the page you have open, and sends video addresses only, never a cookie.">Facebook: tiện ích đọc được trang bạn đang mở, chỉ gửi địa chỉ video, không gửi cookie.</li>
+        </ul>
+      </article>
+
+      <article id="v0.2.4">
+        <div class="when"><h2>0.2.4</h2><p class="dim" data-en="3 December 2026">3 tháng 12, 2026</p></div>
+        <ul>
+          <li data-en="✕ on the bar really hides it, and the bar no longer stays behind and fails after its video is gone.">Nút ✕ trên thanh tải ẩn hẳn nó, và thanh không còn nằm lại báo lỗi khi video đã biến mất.</li>
+          <li data-en="Website: the whole app can be tried on the home page, in Vietnamese and English.">Trang web: dùng thử cả ứng dụng ngay trên trang chủ, tiếng Việt và tiếng Anh.</li>
+        </ul>
+      </article>
+
+      <article id="v0.2.3">
+        <div class="when"><h2>0.2.3</h2><p class="dim" data-en="3 December 2026">3 tháng 12, 2026</p></div>
+        <ul>
+          <li data-en="Qualities appear almost at once: YouTube’s are read from its own player, and the app remembers pages it has read.">Bảng chọn chất lượng hiện gần như tức thì: YouTube đọc thẳng từ trình phát của nó, và app nhớ những trang đã đọc.</li>
+          <li data-en="The app reads the page while you point at the button, so downloads start sooner.">App đọc trang từ lúc bạn rê chuột vào nút, nên bắt đầu tải cũng nhanh hơn.</li>
+          <li data-en="The bar opens when you press it and closes once you choose.">Thanh tải mở khi bấm và đóng lại khi đã chọn.</li>
+        </ul>
+      </article>
+
+      <article id="v0.2.2">
+        <div class="when"><h2>0.2.2</h2><p class="dim" data-en="3 December 2026">3 tháng 12, 2026</p></div>
+        <ul>
+          <li data-en="A download bar on the video itself: choose 4K, Full HD, HD, audio, MP3 or subtitles.">Thanh tải ngay trên video: bấm vào, chọn 4K, Full HD, HD, âm thanh, MP3 hoặc phụ đề.</li>
+          <li data-en="Facebook videos arrive whole, with sound: picture and sound are joined without re-encoding.">Video Facebook tải trọn vẹn, có tiếng: hình và tiếng được ghép lại mà không mã hóa lại.</li>
+          <li data-en="In the app, one click shows an item’s details.">Trong ứng dụng, bấm một mục là thấy thông tin ngay.</li>
+        </ul>
+      </article>
+
+      <article id="v0.2.1">
+        <div class="when"><h2>0.2.1</h2><p class="dim" data-en="3 December 2026">3 tháng 12, 2026</p></div>
+        <ul>
+          <li data-en="A new extension popup in the app’s style: the videos found on the page, a button for the page’s own video, Vietnamese and English.">Popup tiện ích làm lại cùng chất với app: danh sách video tìm thấy, nút tải video của trang đang xem, tiếng Việt và tiếng Anh.</li>
+          <li data-en="A living capybara on the empty screen.">Chú capybara sống động trên màn hình trống.</li>
+        </ul>
+      </article>
+
+      <article id="v0.2.0">
+        <div class="when"><h2>0.2.0</h2><p class="dim" data-en="3 December 2026, the first public version">3 tháng 12, 2026, bản công khai đầu tiên</p></div>
+        <ul>
+          <li data-en="yt-dlp, FFmpeg and QuickJS come inside the installer: nothing else to install. yt-dlp renews itself when a site changes.">yt-dlp, FFmpeg và QuickJS nằm sẵn trong bộ cài, không phải cài thêm gì. yt-dlp tự làm mới khi một trang thay đổi.</li>
+          <li data-en="A new interface: one accent colour, one pane, a link bar at the bottom, progress rings, a floating info card and a new icon.">Giao diện mới: một màu nhấn, một khung, ô dán link ở đáy, vòng tiến độ, thẻ thông tin nổi và biểu tượng mới.</li>
+          <li data-en="In-app updates from GitHub, installed only with a valid signature.">Cập nhật ngay trong app từ GitHub, chỉ cài khi chữ ký hợp lệ.</li>
+          <li data-en="A check for Windows TCP autotuning, which can slow every download, with a one-click fix.">Kiểm tra TCP autotuning của Windows (thứ có thể làm chậm mọi lượt tải), sửa bằng một nút bấm.</li>
+          <li data-en="HLS: a slow piece is asked for again in parallel. Connections hold back when a server says it is busy, and ramp up faster when it is not.">HLS: phần nào chậm được hỏi lại song song. Kết nối biết lùi khi máy chủ báo bận, và tăng nhanh hơn khi không bận.</li>
+          <li data-en="YouTube prefers H.264, which plays everywhere. Pausing wins over the schedule. The browser link survives reinstalling.">YouTube ưu tiên H.264, mở được ở mọi nơi. Tạm dừng thắng lịch hẹn giờ. Kết nối với trình duyệt còn nguyên sau khi cài lại.</li>
+        </ul>
+      </article>
+
+      <article id="v0.1.0">
+        <div class="when"><h2>0.1.0</h2><p class="dim" data-en="2 December 2026, first build, not published">2 tháng 12, 2026, bản dựng đầu tiên, không phát hành</p></div>
+        <ul>
+          <li data-en="The engine: a file in up to 128 pieces over as many connections, resume after a crash or power cut, a check that the file has not changed, connections that grow while that helps.">Bộ tải: chia file tới 128 phần trên ngần ấy kết nối, tải tiếp sau khi treo máy hay mất điện, kiểm tra file không bị đổi, số kết nối tự tăng chừng nào còn nhanh thêm.</li>
+          <li data-en="Sources: HTTP, HTTPS, WebDAV, FTP, FTPS, SFTP, BitTorrent, Metalink, HLS, video pages through yt-dlp, and shared links from Google Drive, Dropbox and OneDrive.">Nguồn tải: HTTP, HTTPS, WebDAV, FTP, FTPS, SFTP, BitTorrent, Metalink, HLS, trang video qua yt-dlp, và link chia sẻ Google Drive, Dropbox, OneDrive.</li>
+          <li data-en="The desktop app: queue, tray, schedule, speed limit, proxy, DNS-over-HTTPS, clipboard watching, a look inside ZIPs, a page scan for file links, sleep or shut down when done.">Ứng dụng: hàng chờ, khay hệ thống, hẹn giờ, giới hạn tốc độ, proxy, DNS-over-HTTPS, theo dõi clipboard, xem trong ZIP, quét trang lấy link tệp, ngủ hoặc tắt máy khi xong.</li>
+          <li data-en="The Chrome and Edge extension takes over browser downloads and finds video streams on the page.">Tiện ích Chrome và Edge nhận thay lượt tải của trình duyệt và tìm luồng video trên trang.</li>
+        </ul>
+      </article>
+    </div>
+  </main>
+
+  <footer><a href="index.html">CapyLoad</a><span data-en="On its own it only contacts GitHub, to see if there is a new version.">Nó chỉ tự liên lạc với GitHub để xem có bản mới hay không.</span><a class="gh" href="https://github.com/CodeForFee/CapyLoad" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span class="sr" data-en="Source code on GitHub">Mã nguồn trên GitHub</span></a></footer>
+</div>
+
+<script>
+// Same language switch as index.html, sharing its stored choice.
+const TITLE = { vi: document.title, en: 'CapyLoad: what’s new' };
+const texts = [...document.querySelectorAll('[data-en]')].map((el) => ({ el, vi: el.innerHTML, en: el.dataset.en }));
+const store = (k, v) => { try { return v ? localStorage.setItem(k, v) : localStorage.getItem(k); } catch { return null; } };
+const asked = new URLSearchParams(location.search).get('lang');
+let lang = ['vi', 'en'].includes(asked) ? asked : store('lang') ?? (navigator.language.startsWith('vi') ? 'vi' : 'en');
+function speak(l) {
+  lang = l;
+  for (const x of texts) x.el.innerHTML = x[l];
+  document.documentElement.lang = l;
+  document.title = TITLE[l];
+  const b = document.getElementById('lang');
+  b.textContent = l === 'vi' ? 'EN' : 'VI';
+  b.setAttribute('aria-label', l === 'vi' ? 'Switch to English' : 'Chuyển sang tiếng Việt');
+}
+document.getElementById('lang').onclick = () => { speak(lang === 'vi' ? 'en' : 'vi'); store('lang', lang); };
+speak(lang);
+
+// ---- light, dark or the system's: shared by the pages, and by any other tab that is open
+function wear(t) {
+  dress(t);
+}
+const dial = document.getElementById('theme'), TURN = { light: 'dark', dark: 'system', system: 'light' };
+dial.onclick = () => { store('theme', TURN[theme]); wear(TURN[theme]); dial.onpointerenter(); };
+dial.onpointerenter = () => { dial.title = dial.querySelector(`[data-for=${theme}]`).textContent; };
+addEventListener('storage', (e) => { if (e.key === 'theme' || e.key === null) wear(e.newValue); });
+wear(theme);
+</script>
+</body>
+</html>

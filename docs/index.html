@@ -119,6 +119,14 @@ section { padding-top: clamp(110px, 17vh, 200px); }
 
 .links { font-size: clamp(27px, 4.3vw, 58px); font-weight: 700; letter-spacing: -.025em; line-height: 1.18; margin-top: 40px; }
 .links span { color: var(--dim); font-weight: 400; }
+/* everything, in four piles */
+.feats { margin-top: 48px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px 64px; }
+.feats h3 { margin: 0; padding-top: 18px; border-top: 1.5px solid var(--ink); font-size: clamp(23px, 2.5vw, 33px); line-height: 1.15; letter-spacing: -.02em; }
+.feats ul { margin: 12px 0 0; padding: 0; list-style: none; }
+.feats li { padding: 10px 0 11px; border-bottom: 1px solid var(--line); }
+.feats b { font-weight: 700; }
+.soon { display: inline-block; vertical-align: 2px; font-size: 13px; font-weight: 700; line-height: 1; padding: 4px 9px 5px; border-radius: 99px; background: var(--amber); color: var(--paper); text-decoration: none; }
+.feats + .fine a { font-weight: 700; }
 .nots { columns: 2; column-gap: 64px; margin: 40px 0 0; padding: 0; list-style: none; font-size: 20px; }
 .nots li { break-inside: avoid; padding: 11px 0; border-bottom: 1px solid var(--line); }
 
@@ -151,6 +159,7 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
   .sea { height: 84px; } .sea svg.w { height: 34px; } .sea .front { height: 25px !important; } body { padding-bottom: 96px; }
   .lead, .how, .habits > div { grid-template-columns: minmax(0, 1fr); }
   .nots { columns: 1; }
+  .feats { grid-template-columns: minmax(0, 1fr); gap: 40px; }
   .race div { grid-template-columns: 92px 1fr; gap: 10px; font-size: 16px; }
   .hero h1 em { padding-left: 0; } .get { font-size: 17px; padding: 15px 20px 17px; gap: 10px; } .get small { font-size: 13px; } .hero h1 em { max-width: none; } .mark { position: static; display: block; width: 210px; margin: 0 0 18px -14px; }
   .swim { width: 68px; bottom: 14px; } .pct { left: 64px; bottom: 22px; font-size: 13px; padding: 0 9px 2px; } .swim.end .pct { right: 64px; }
@@ -171,6 +180,7 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
       <button type="button" id="lang" aria-label="Switch to English">EN</button>
     </div>
     <a href="download.html" data-en="Download">Tải về</a>
+    <a href="changes.html" data-en="What’s new">Có gì mới</a>
     <a class="gh" href="https://github.com/CodeForFee/CapyLoad" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span class="sr" data-en="Source code on GitHub">Mã nguồn trên GitHub</span></a>
   </header>
 
@@ -256,7 +266,70 @@ footer { margin-top: 110px; padding-bottom: 30px; display: flex; flex-wrap: wrap
 
     <section aria-labelledby="h-link">
       <h2 id="h-link" data-en="Paste anything">Dán gì cũng được</h2>
-      <p class="links">https <span>/</span> ftp <span>/</span> sftp <span>/</span> webdav <span>/</span> magnet <span>/</span> .torrent <span>/</span> m3u8 <span>/</span> mpd <span>/</span> metalink <span>/</span> YouTube <span>/</span> Google Drive <span>/</span> Dropbox <span data-en="and an extension that catches links in Chrome and Edge.">và tiện ích bắt link cho Chrome, Edge.</span></p>
+      <p class="links">https <span>/</span> ftp <span>/</span> ftps <span>/</span> sftp <span>/</span> webdav <span>/</span> ipfs <span>/</span> magnet <span>/</span> .torrent <span>/</span> m3u8 <span>/</span> mpd <span>/</span> metalink <span>/</span> YouTube <span>/</span> Facebook <span>/</span> Instagram <span>/</span> TikTok <span>/</span> Bilibili <span>/</span> Google Drive <span>/</span> Dropbox <span>/</span> OneDrive <span data-en="and an extension that catches links in Chrome and Edge.">và tiện ích bắt link cho Chrome, Edge.</span></p>
+    </section>
+
+    <section id="all" aria-labelledby="h-all">
+      <h2 id="h-all" data-en="Everything it does">Mọi thứ nó làm được</h2>
+      <div class="feats">
+        <div>
+          <h3 data-en="The download engine">Bộ tải</h3>
+          <ul>
+            <li data-en="Up to 128 connections per file. It starts with one and adds more only while that is faster; a lane that finishes early takes half of the longest piece left.">Tới 128 kết nối cho mỗi file. Bắt đầu bằng một, chỉ mở thêm khi còn nhanh hơn; làn xong sớm lấy nửa khúc dài nhất còn lại.</li>
+            <li data-en="Several mirrors of one file at once, every address a CDN offers, and several network cards if you have them.">Tải cùng lúc từ nhiều mirror của một file, mọi địa chỉ mà CDN đưa ra, và nhiều card mạng nếu máy có.</li>
+            <li data-en="Resumes after a crash or power cut, checks the file on the server has not changed, and takes a fresh link without losing what is already there.">Tải tiếp sau khi treo máy hay mất điện, kiểm tra file trên máy chủ chưa bị đổi, nhận link mới mà không mất phần đã tải.</li>
+            <li data-en="Servers that say “slow down” (429, 503) are asked less often; the connections that work keep going.">Máy chủ bảo “chậm lại” (429, 503) thì bớt hỏi; kết nối nào đang chạy tốt cứ chạy tiếp.</li>
+            <li data-en="HTTP, HTTPS, WebDAV, FTP, FTPS, SFTP, IPFS, and shared links from Google Drive, Dropbox and OneDrive.">HTTP, HTTPS, WebDAV, FTP, FTPS, SFTP, IPFS, và link chia sẻ Google Drive, Dropbox, OneDrive.</li>
+            <li data-en="HLS streams, AES-encrypted ones too, with slow pieces asked for twice; a live stream records until you stop it. DASH through yt-dlp.">Luồng HLS, kể cả loại mã hóa AES, phần chậm được hỏi hai nơi; luồng trực tiếp thì ghi tới khi bạn dừng. DASH qua yt-dlp.</li>
+            <li data-en="Torrents from magnet links and .torrent files, with file selection and a share ratio after which seeding stops.">Torrent từ magnet và tệp .torrent, chọn tệp muốn lấy, chia sẻ tới tỉ lệ bạn đặt rồi dừng.</li>
+            <li data-en="Metalink with its mirrors and checksum, and a SHA-256 check for any file you give one for.">Metalink kèm mirror và mã kiểm, và kiểm SHA-256 cho bất kỳ file nào bạn đưa mã.</li>
+            <li data-en="Your own proxy (HTTP or SOCKS5) or the one Windows uses, and encrypted name lookup (DNS-over-HTTPS).">Proxy riêng (HTTP hoặc SOCKS5) hoặc theo Windows, và tra tên miền mã hóa (DNS-over-HTTPS).</li>
+            <li data-en="A speed limit, hours to download in, and sleep or shut down when everything is done.">Giới hạn tốc độ, khung giờ được tải, ngủ hoặc tắt máy khi mọi thứ xong.</li>
+          </ul>
+        </div>
+        <div>
+          <h3 data-en="Video sites">Trang video</h3>
+          <ul>
+            <li data-en="yt-dlp and FFmpeg come inside the installer. Picture and sound sent apart are joined without re-encoding.">yt-dlp và FFmpeg nằm sẵn trong bộ cài. Hình và tiếng gửi riêng được ghép lại mà không mã hóa lại.</li>
+            <li data-en="<b>YouTube</b>: qualities read straight from its player, up to 4K, H.264 first so it plays everywhere.">
+              <b>YouTube</b>: chất lượng đọc thẳng từ trình phát, tới 4K, ưu tiên H.264 để mở được ở mọi nơi.</li>
+            <li data-en="<b>Facebook</b> and <b>Instagram</b>: whole videos with sound. On a page you have open, the extension sends the video’s address only, never a cookie.">
+              <b>Facebook</b> và <b>Instagram</b>: video trọn vẹn, có tiếng. Trên trang bạn đang mở, tiện ích chỉ gửi địa chỉ video, không gửi cookie.</li>
+            <li data-en="<b>TikTok</b>: paste a link, get the video without the logo.">
+              <b>TikTok</b>: chỉ cần link, tải bản không logo.</li>
+            <li data-en="<b>Bilibili</b>: bilibili.com and b23.tv links, bangumi episodes and videos in parts (<code>?p=</code>), on the engine’s many connections. <a class='soon' href='changes.html#next'>coming next</a>">
+              <b>Bilibili</b>: link bilibili.com và b23.tv, tập phim bangumi, video nhiều phần (<code>?p=</code>), tải bằng nhiều kết nối của bộ tải. <a class="soon" href="changes.html#next">sắp có</a></li>
+            <li data-en="Vimeo, Dailymotion, X, Twitch, Reddit, SoundCloud and the other sites yt-dlp knows; playlists can be listed and picked from.">Vimeo, Dailymotion, X, Twitch, Reddit, SoundCloud và các trang khác yt-dlp biết; danh sách phát được liệt kê để chọn.</li>
+            <li data-en="Choose a quality with its size, sound only, MP3 or subtitles. DRM-protected video is left alone.">Chọn chất lượng kèm kích cỡ, chỉ âm thanh, MP3 hoặc phụ đề. Video có DRM thì không đụng tới.</li>
+          </ul>
+        </div>
+        <div>
+          <h3 data-en="The Chrome and Edge extension">Tiện ích Chrome, Edge</h3>
+          <ul>
+            <li data-en="Takes over the browser’s downloads. Files under 512 KB, the types you name and the sites you switch off stay with the browser; private windows are never touched.">Nhận thay các lượt tải của trình duyệt. Tệp dưới 512 KB, loại tệp bạn chỉ định và trang bạn tắt thì để trình duyệt lo; cửa sổ ẩn danh không bao giờ bị đụng tới.</li>
+            <li data-en="A bar on every video: press it, pick a quality from the list, hide it on one video, or pop the video out into a floating window.">Thanh tải trên mỗi video: bấm vào, chọn chất lượng trong danh sách, ẩn trên từng video, hoặc đưa video ra cửa sổ nổi.</li>
+            <li data-en="Notices the video streams a page plays and offers them.">Nhận ra luồng video mà trang đang phát và đưa ra để tải.</li>
+            <li data-en="The popup: whether the app is running, the videos found on the page, this page’s video, every file on the page, settings, and an update button.">Popup: app có đang chạy không, các video tìm thấy trên trang, video của trang này, mọi tệp trên trang, cài đặt, và nút cập nhật.</li>
+            <li data-en="The right-click menu: download this link, video, sound or picture, or every file on the page.">Menu chuột phải: tải link, video, âm thanh hay ảnh này, hoặc mọi tệp trên trang.</li>
+            <li data-en="Updates together with the app. It talks to the app over a pipe only your Windows account can open.">Cập nhật cùng ứng dụng. Nói chuyện với app qua một đường ống chỉ tài khoản Windows của bạn mở được.</li>
+          </ul>
+        </div>
+        <div>
+          <h3 data-en="The app">Ứng dụng</h3>
+          <ul>
+            <li data-en="A link box at the bottom, or drop a link anywhere. Many links at once, and <code>[001-100]</code> for a numbered batch.">Ô dán link ở đáy, hoặc kéo thả link vào bất cứ đâu. Nhiều link một lúc, và <code>[001-100]</code> cho một loạt đánh số.</li>
+            <li data-en="A look inside a ZIP before you download it, and a page scan that lists every file it links to.">Xem bên trong file ZIP trước khi tải, và quét một trang để liệt kê mọi tệp nó trỏ tới.</li>
+            <li data-en="The list in Video, Music, Images and Files, each saved into its own folder if you like, and a search by name.">Danh sách chia Video, Nhạc, Ảnh, Tệp, tự cất vào thư mục riêng nếu muốn, và tìm theo tên.</li>
+            <li data-en="Inside a download: a speed graph, the segment picture with every connection’s lane, and what is holding it back: your line, the server or your disk.">Bên trong một lượt tải: biểu đồ tốc độ, bảng chấm phân đoạn với làn của từng kết nối, và thứ đang kìm tốc độ: đường truyền, máy chủ hay ổ đĩa.</li>
+            <li data-en="A small corner window when the browser sends a download, a notice when one finishes.">Cửa sổ nhỏ ở góc khi trình duyệt gửi lượt tải sang, thông báo khi tải xong.</li>
+            <li data-en="Lives in the tray on about 5 MB of RAM, starts with Windows if you want, and offers to fetch file links you copy.">Nằm ở khay chừng 5 MB RAM, khởi động cùng Windows nếu muốn, và hỏi tải khi bạn sao chép link tệp.</li>
+            <li data-en="Spots when Windows TCP autotuning is slowing downloads, and fixes it with one button.">Phát hiện khi TCP autotuning của Windows làm chậm lượt tải, và sửa bằng một nút.</li>
+            <li data-en="Updates itself from GitHub, only with a valid signature. Saved logins and cookies are encrypted by Windows; finished files keep the “from the Internet” mark so Defender still checks them.">Tự cập nhật từ GitHub, chỉ nhận bản có chữ ký đúng. Thông tin đăng nhập và cookie được Windows mã hóa; tệp tải xong mang dấu “từ Internet” để Defender vẫn kiểm tra.</li>
+            <li data-en="Light and dark, Vietnamese and English.">Sáng và tối, tiếng Việt và tiếng Anh.</li>
+          </ul>
+        </div>
+      </div>
+      <p class="fine dim" data-en="What changed in each version is on the <a href='changes.html'>what’s new</a> page.">Mỗi phiên bản đổi gì thì xem ở trang <a href="changes.html">có gì mới</a>.</p>
     </section>
 
     <section aria-labelledby="h-not">
