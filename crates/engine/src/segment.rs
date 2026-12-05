@@ -142,6 +142,11 @@ impl Plan {
         self.segs.iter().all(|s| s.pos >= s.end)
     }
 
+    /// The next byte of every segment a connection is working on, for the UI.
+    pub fn heads(&self) -> Vec<u64> {
+        self.segs.iter().filter(|s| s.busy && s.pos < s.end).map(|s| s.pos).collect()
+    }
+
     /// `(next byte, end)` of every unfinished segment, for the UI.
     pub fn pending(&self) -> Vec<(u64, u64)> {
         self.segs.iter().filter(|s| s.pos < s.end).map(|s| (s.pos, s.end)).collect()
@@ -163,6 +168,18 @@ mod tests {
         assert_eq!(iv.missing(70), vec![(5, 10), (60, 70)]);
         assert!(iv.is_valid(60) && !iv.is_valid(59));
         assert!(!Intervals(vec![(5, 9), (3, 4)]).is_valid(10));
+    }
+
+    #[test]
+    fn heads_are_only_where_someone_writes() {
+        let mut p = Plan::new(&[(0, 10), (20, 30), (40, 50)]);
+        assert!(p.heads().is_empty(), "nobody writes yet");
+        let a = p.claim(false).unwrap();
+        p.grant(a, 10);
+        p.take(a, 4);
+        assert_eq!(p.heads(), [4]);
+        p.release(a);
+        assert!(p.heads().is_empty());
     }
 
     #[test]

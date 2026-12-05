@@ -83,6 +83,8 @@ pub struct Stats {
     pub resumable: std::sync::atomic::AtomicBool,
     pub bottleneck: Mutex<Bottleneck>,
     pub active: Mutex<Vec<(u64, u64)>>,
+    /// Where each connection is writing right now.
+    pub heads: Mutex<Vec<u64>>,
     pub path: Mutex<Option<PathBuf>>,
 }
 

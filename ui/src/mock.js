@@ -161,7 +161,7 @@ setInterval(() => {
       if (demo && i.id === 2) setTimeout(() => items.includes(i) && (Object.assign(i, { status: 'queued', done: 0 }), changed(i)), 9000);
       continue;
     }
-    live.push({ id: i.id, total: i.total, done: i.done, received: i.got, conns: n, target: n, resumable: true, bottleneck: i.rate > 30 * MB ? 'network' : 'server', active: i.lanes.map((l) => [l.pos, l.end]), name: i.name });
+    live.push({ id: i.id, total: i.total, done: i.done, received: i.got, conns: n, target: n, resumable: true, bottleneck: i.rate > 30 * MB ? 'network' : 'server', active: i.lanes.map((l) => [l.pos, l.end]), heads: i.lanes.map((l) => l.pos), name: i.name });
   }
   emit('live', live);
 }, 250);

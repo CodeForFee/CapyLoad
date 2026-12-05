@@ -536,6 +536,7 @@ async fn single(
 ) -> Result<(), Error> {
     let waited = AtomicU64::new(0);
     st.active.lock().unwrap().clear();
+    st.heads.lock().unwrap().clear();
     let mut tries = 0;
     loop {
         let run = async {
@@ -710,7 +711,11 @@ async fn ranged(
         tune.tick(&ctx, max);
         st.conns.store(ctx.conns.load(Relaxed) as u32, Relaxed);
         st.done.store(ctx.disk.written(), Relaxed);
-        *st.active.lock().unwrap() = ctx.plan.lock().unwrap().pending();
+        {
+            let plan = ctx.plan.lock().unwrap();
+            *st.active.lock().unwrap() = plan.pending();
+            *st.heads.lock().unwrap() = plan.heads();
+        }
         if saved.elapsed() > CHECKPOINT && saving.as_ref().is_none_or(|h| h.is_finished()) {
             saved = Instant::now();
             let (cp, save) = (ctx.disk.checkpointer(), save.clone());
@@ -732,6 +737,7 @@ async fn ranged(
     st.done.store(done.total(), Relaxed);
     // Between two attempts the picture stays what is really on disk.
     *st.active.lock().unwrap() = done.missing(total);
+    st.heads.lock().unwrap().clear();
     if done.0 == [(0, total)] || total == 0 {
         return Ok(());
     }

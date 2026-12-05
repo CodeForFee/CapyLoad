@@ -77,7 +77,7 @@
         {#if live?.total && item.status === 'running'}
           <div class="box pad lanes">
             {#if live.conns}<div class="cap"><span>{t('conns', live.conns)}</span><span class="dim">{bytes(done)} / {bytes(total)}</span></div>{/if}
-            <Dots total={live.total} done={live.done} active={live.active} />
+            <Dots total={live.total} done={live.done} active={live.active} heads={live.heads} />
           </div>
         {/if}
 

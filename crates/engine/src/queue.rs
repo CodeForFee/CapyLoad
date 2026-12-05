@@ -193,6 +193,7 @@ pub struct Live {
     pub resumable: bool,
     pub bottleneck: Bottleneck,
     pub active: Vec<(u64, u64)>,
+    pub heads: Vec<u64>,
     pub name: Option<String>,
 }
 
@@ -316,6 +317,7 @@ impl Manager {
                     resumable: s.resumable.load(Relaxed),
                     bottleneck: *s.bottleneck.lock().unwrap(),
                     active: s.active.lock().unwrap().clone(),
+                    heads: s.heads.lock().unwrap().clone(),
                     name: file_name(&s.path.lock().unwrap()),
                 }
             })
