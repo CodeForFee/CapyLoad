@@ -202,11 +202,16 @@ async fn get(client: &Client, url: &str, range: String) -> Result<Response, Erro
 
 /// A ranged GET rather than HEAD: servers lie to HEAD, and this body becomes the first connection.
 pub async fn probe(client: &Client, url: &str) -> Result<Probe, Error> {
-    let r = get(client, url, "bytes=0-".into()).await?;
+    let (r, open) = match get(client, url, "bytes=0-".into()).await {
+        // Some servers refuse a range without an end but serve any with one (Bilibili's Akamai copy).
+        // One byte tells the size; every connection then asks a closed range of its own.
+        Err(Error::Status(403)) => (get(client, url, "bytes=0-0".into()).await?, false),
+        r => (r?, true),
+    };
     let h = r.headers();
     let range = content_range(h);
     let (total, ranges) = match (r.status(), range) {
-        (StatusCode::PARTIAL_CONTENT, Some((0, e, Some(t)))) if e + 1 == t => (Some(t), true),
+        (StatusCode::PARTIAL_CONTENT, Some((0, e, Some(t)))) if e + 1 == t || !open => (Some(t), true),
         (StatusCode::PARTIAL_CONTENT, _) => return Err(Error::BadRange),
         (StatusCode::RANGE_NOT_SATISFIABLE, Some((_, _, Some(0)))) => (Some(0), true),
         (StatusCode::RANGE_NOT_SATISFIABLE, _) => return Err(Error::Status(416)),
@@ -225,7 +230,7 @@ pub async fn probe(client: &Client, url: &str) -> Result<Probe, Error> {
         },
         final_url,
         mime,
-        resp: Some(r),
+        resp: open.then_some(r),
     })
 }
 

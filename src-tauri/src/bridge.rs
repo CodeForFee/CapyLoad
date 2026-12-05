@@ -134,7 +134,7 @@ async fn handle(app: &tauri::AppHandle, raw: &[u8]) -> Reply {
             r
         }
         "add" | "pair" => add(&mgr, m).await.map(|id| crate::announce(app, vec![id])),
-        "formats" => match formats(&mgr, &m.url).await {
+        "formats" => match formats(&mgr, &m.url, clean(m.headers)).await {
             Ok(c) => return Reply { choices: Some(c), ..Ok(()).into() },
             Err(e) => Err(e),
         },
@@ -143,13 +143,15 @@ async fn handle(app: &tauri::AppHandle, raw: &[u8]) -> Reply {
     .into()
 }
 
-async fn formats(mgr: &Arc<Manager>, page: &str) -> Result<site::Choices, String> {
+/// `headers`: the browser's sign-in, for sites that keep sizes for accounts.
+async fn formats(mgr: &Arc<Manager>, page: &str, headers: Vec<(String, String)>) -> Result<site::Choices, String> {
     let l = link::parse(page).map_err(|e| e.to_string())?;
     if !l.url.starts_with("http") {
         return Err("not a web page".into());
     }
     let mut req = http::Request::new(&l.url, "");
     req.proxy = Some(mgr.settings().proxy).filter(|p| !p.is_empty());
+    req.headers = headers;
     let mgr = mgr.clone();
     // Its own task: giving up waiting must not cut off a yt-dlp update half way.
     let look = tokio::spawn(async move { site::choices(&mgr.tools, &req).await });
@@ -164,7 +166,7 @@ async fn formats(mgr: &Arc<Manager>, page: &str) -> Result<site::Choices, String
 async fn add(mgr: &Arc<Manager>, m: Msg) -> Result<i64, String> {
     if let Some(page) = m.page.clone().filter(|p| link::parse(p).is_ok_and(|l| l.kind == Kind::Site)) {
         // Private posts fail here, and what the browser itself was playing is used instead.
-        if formats(mgr, &page).await.is_ok() {
+        if formats(mgr, &page, Vec::new()).await.is_ok() {
             let add = Add { url: page, kind: Some(Kind::Site), ..Add::default() };
             return mgr.add(add).map_err(|e| e.to_string());
         }

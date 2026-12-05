@@ -94,4 +94,10 @@ assert.equal(identify('https://h/v', 'application/dash+xml', '9', null).kind, 's
 assert.equal(identify('https://h/page.html', 'text/html', '9', null), null);
 const one = identify('https://h/a.mp4?token=1', 'video/mp4', '9000000', null);
 assert.equal(merge([one], identify('https://h/a.mp4?token=2', 'video/mp4', '9000000', null)), null);
+// A blob: player is matched to a captured stream only when there is no other it could be playing.
+const hls = (n) => identify(`https://h/v${n}/index.m3u8`, 'application/vnd.apple.mpegurl', '9', null);
+const s1 = merge([], hls(1)), s2 = merge(s1, hls(2));
+assert.equal(match(s1, { src: 'blob:x', seconds: 9 }).url, 'https://h/v1/index.m3u8');
+assert.equal(match(s2, { src: 'blob:x', seconds: 9 }), null);
+assert.equal(match(s2, { src: 'https://h/v1/index.m3u8', seconds: 9 }).url, 'https://h/v1/index.m3u8');
 console.log('media rules ok');

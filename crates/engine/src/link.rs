@@ -26,9 +26,9 @@ pub struct Link {
     pub login: Option<(String, String)>,
 }
 
-const SITES: [&str; 14] = [
+const SITES: [&str; 15] = [
     "youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "tiktok.com", "facebook.com", "fb.watch", "instagram.com",
-    "twitter.com", "x.com", "twitch.tv", "bilibili.com", "soundcloud.com", "reddit.com",
+    "twitter.com", "x.com", "twitch.tv", "bilibili.com", "b23.tv", "soundcloud.com", "reddit.com",
 ];
 
 fn is_site(host: &str) -> bool {
@@ -103,12 +103,22 @@ fn direct(mut u: Url) -> Url {
             let id = BASE64_URL_SAFE_NO_PAD.encode(u.as_str());
             to(format!("https://api.onedrive.com/v1.0/shares/u!{id}/root/content"))
         }
+        // A page in another language: yt-dlp knows only the plain address.
+        h if (h == "bilibili.com" || h.ends_with(".bilibili.com")) && seg.len() > 1 && is_locale(&seg[0]) => {
+            to(format!("{}://{h}/{}{}", u.scheme(), seg[1..].join("/"), u.query().map_or(String::new(), |q| format!("?{q}"))))
+        }
         "github.com" if seg.len() > 4 && seg[2] == "blob" => {
             to(format!("https://raw.githubusercontent.com/{}/{}/{}", seg[0], seg[1], seg[3..].join("/")))
         }
         _ => None,
     };
     new.unwrap_or(u)
+}
+
+/// `zh-Hans`, `en`.
+fn is_locale(s: &str) -> bool {
+    let (lang, script) = s.split_once('-').unwrap_or((s, ""));
+    lang.len() == 2 && lang.bytes().all(|b| b.is_ascii_lowercase()) && script.len() <= 4 && script.bytes().all(|b| b.is_ascii_alphabetic())
 }
 
 pub fn basic(login: &(String, String)) -> String {
@@ -140,5 +150,12 @@ mod tests {
         assert_eq!(u("https://github.com/o/r/blob/main/d/a.txt"), "https://raw.githubusercontent.com/o/r/main/d/a.txt");
         assert_eq!(u("webdavs://h/a.zip"), "https://h/a.zip");
         assert_eq!(u("ipfs://bafy/a"), "https://dweb.link/ipfs/bafy/a");
+        // Bilibili: short links, episodes, parts, and pages in another language.
+        for s in ["https://b23.tv/AbC12x", "https://www.bilibili.com/bangumi/play/ep21495", "https://m.bilibili.com/video/BV1uT1QzbEmM"] {
+            assert_eq!(k(s), Kind::Site, "{s}");
+        }
+        assert_eq!(u("https://www.bilibili.com/zh-Hans/video/BV1uT1QzbEmM/?p=2"), "https://www.bilibili.com/video/BV1uT1QzbEmM/?p=2");
+        assert_eq!(u("https://www.bilibili.com/video/BV1uT1QzbEmM?p=2"), "https://www.bilibili.com/video/BV1uT1QzbEmM?p=2");
+        assert_eq!(u("https://www.bilibili.com/v/popular/all"), "https://www.bilibili.com/v/popular/all");
     }
 }

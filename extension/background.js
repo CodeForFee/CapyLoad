@@ -146,13 +146,26 @@ async function media(m) {
   return !r.ok && r.error === 'unknown command' && m.page ? send({ cmd: 'add', url: m.page, kind: 'site', html: true }) : r;
 }
 
+/** Bilibili keeps its better sizes for accounts: there the app asks with this browser's sign-in. */
+// Only the sign-in: the page rewrites its other cookies every few seconds, and the app keeps one reading per
+// page and cookie, so the list offered stays the same from one look to the next.
+const SIGN_IN = ['SESSDATA', 'bili_jct', 'DedeUserID', 'DedeUserID__ckMd5', 'buvid3', 'buvid4'];
+async function signed(url, headers) {
+  if (!/(^|\.)bilibili\.com$/.test(hostOf(url))) return headers;
+  const jar = (await chrome.cookies.getAll({ url }).catch(() => [])).filter((c) => SIGN_IN.includes(c.name));
+  jar.sort((a, b) => SIGN_IN.indexOf(a.name) - SIGN_IN.indexOf(b.name));
+  const rest = headers.filter(([k]) => !/^cookie$/i.test(k));
+  return jar.length ? [...rest, ['Cookie', jar.map((c) => `${c.name}=${c.value}`).join('; ')]] : rest;
+}
+const look = async (url) => send({ cmd: 'formats', url, headers: await signed(url, []) });
+
 const origin = (sender) => [['Referer', sender.url ?? ''], ['User-Agent', navigator.userAgent]].filter(([, v]) => v);
 
 // ---- The tag on the video.
 async function tagConfig(tab) {
   const o = await options();
   await loadWords((await chrome.storage.local.get('lang')).lang);
-  const keys = ['tagGet', 'tagHide', 'tagPip', 'pick', 'looking', 'sent', 'notSent', 'noVideo', 'noAppShort', 'secVideo', 'secAudio', 'secSubs', 'best', 'original', 'mobile', 'autoSub', 'back', 'oldApp'];
+  const keys = ['tagGet', 'tagHide', 'tagPip', 'pick', 'looking', 'sent', 'notSent', 'noVideo', 'noAppShort', 'secVideo', 'secAudio', 'secSubs', 'best', 'original', 'mobile', 'autoSub', 'back', 'oldApp', 'needLogin', 'needPremium'];
   const words = Object.fromEntries(keys.map((k) => [k, tr(k)]));
   return { on: !tab.incognito && o.on && o.tag && !o.skipHosts.includes(hostOf(tab.url)), words };
 }
@@ -183,17 +196,18 @@ async function offer(sender, m) {
   const tab = sender.tab;
   const key = `tab${tab.id}`;
   const x = match((await chrome.storage.session.get(key))[key] ?? [], m);
-  let title = tab.title ?? '', old = false;
+  let title = tab.title ?? '', old = false, need = null;
   const ofPage = async (url) => {
-    const r = await send({ cmd: 'formats', url });
+    const r = await look(url);
     const plain = { height: 0, send: { url, kind: 'site' } };
     old = r.error === 'unknown command';
     if (!r.ok) return old ? [plain] : [];
     title = r.title;
+    need = r.need ?? need;
     const site = (format) => ({ url, kind: 'site', format });
     return [
-      ...(r.formats.length ? r.formats.map((f) => ({ name: f.name, height: f.label, fps: f.fps, ext: f.ext, size: f.size, send: site(f.format) })) : [plain]),
-      ...r.audio.map((a) => ({ group: 'audio', ext: a.ext, kbps: a.kbps, size: a.size, send: site(a.format) })),
+      ...(r.formats.length ? r.formats.map((f) => ({ name: f.name, height: f.label, fps: f.fps, ext: f.ext, size: f.size, approx: f.approx, send: site(f.format) })) : [plain]),
+      ...r.audio.map((a) => ({ group: 'audio', ext: a.ext, kbps: a.kbps, size: a.size, approx: a.approx, send: site(a.format) })),
       ...r.subs.map((x) => ({ group: 'subs', name: x.name, auto: x.auto, ext: 'srt', send: site(x.format) })),
     ];
   };
@@ -208,7 +222,7 @@ async function offer(sender, m) {
     const page = x?.page ?? m.page;
     // Pointing at the button: the app reads the page now, so the press and the download find it ready.
     if (m.warm) {
-      if (isHttp(page)) send({ cmd: 'formats', url: page }).catch(() => {});
+      if (isHttp(page)) look(page).catch(() => {});
       return { ok: true, page };
     }
     // First look: only what is known without waiting.
@@ -222,7 +236,7 @@ async function offer(sender, m) {
     const read = options.length > 0 && !old;
     if (!options.length) options = await ofEntry();
     if (!options.length && m.href !== page && isHttp(m.href)) options = await ofPage(m.href);
-    return options.length ? { ok: true, title, options, old, page: read } : { ok: false, error: 'noVideo' };
+    return options.length ? { ok: true, title, options, old, page: read, need } : { ok: false, error: 'noVideo' };
   } catch {
     return { ok: false, error: 'noAppShort' };
   }
@@ -234,7 +248,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   const job =
     m.cmd === 'media'
       ? isHttp(m.url)
-        ? media({ media: true, url: m.url, audio: m.audio, page: m.page, kind: m.kind, name: m.name, format: m.format ?? '', headers: seen.get(m.url)?.headers ?? m.headers ?? origin(sender), html: true })
+        ? signed(m.url, seen.get(m.url)?.headers ?? m.headers ?? origin(sender)).then((headers) => media({ media: true, url: m.url, audio: m.audio, page: m.page, kind: m.kind, name: m.name, format: m.format ?? '', headers, html: true }))
         : Promise.reject(new Error('not a web link'))
       : m.cmd === 'choices' && sender.tab
         ? offer(sender, m)
