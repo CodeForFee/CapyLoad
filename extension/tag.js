@@ -7,6 +7,7 @@
   const MIN_W = 220, MIN_H = 130, GAP = 10;
   const POST = /\/(reel|reels|videos|video|status|shorts|p|clip|clips|embed)\/[\w.-]+|\/watch\/?\?(.*&)?v=|\/bangumi\/play\/(ep|ss)\d+/;
   const gone = new WeakMap(); // video -> the address it was hidden with
+  const shown = new Map(); // post or stream -> what its panel offered, oldest first
   // These keep controls of their own in the corner; there the bar goes to the middle.
   const MID = /(^|\.)(facebook|youtube|tiktok|bilibili)\.com$/.test(location.hostname);
   let conf, stale = false, host, root, tag, menu, pip, target, warmed = null, asked = 0, open = false, queued = false, mouse = [-1, -1], moved = 0, listed = 0, closing = 0;
@@ -286,16 +287,22 @@
     menu.hidden = false;
     root.classList.add('open');
     tag.setAttribute('aria-expanded', 'true');
-    frame(w.looking, ...[0, 1, 2, 3].map(() => el('div', 'wait')));
-    place();
     const ask = question(v), send = (more) => chrome.runtime.sendMessage({ ...ask, ...more }).catch(() => null);
     // Every reading adds what it found: the player's, the page's own and the app's, so the list ends up
     // with every size any of them knows. Rows appear as they arrive; the wait bar stays until the last.
     // The app's reading of a bare stream (not the page) only counts when nothing better is known.
-    let have = null;
+    // Opened again, the video starts from what was offered before: rows can be added, never lost or swapped.
+    const id = ask.page ?? ask.src;
+    let have = shown.get(id) ?? null;
+    if (have) list(have, true);
+    else frame(w.looking, ...[0, 1, 2, 3].map(() => el('div', 'wait')));
+    place();
     const add = (r, waiting) => {
       if (mine !== asked || !r?.ok || !r.options?.length) return;
       have = have ? { ...have, ...r, title: r.title || have.title, old: r.old || have.old, options: joined(have.options, r.options) } : r;
+      shown.delete(id);
+      shown.set(id, have);
+      if (shown.size > 30) shown.delete(shown.keys().next().value);
       list(have, waiting);
     };
     const first = await send({ quick: true });
@@ -313,8 +320,8 @@
     const key = (o) => (o.group === 'audio' ? `a:${o.ext}` : o.group === 'subs' ? `s:${o.name}` : `v:${o.height || o.name || ''}:${o.fps > 40 ? o.fps : ''}`);
     const by = new Map(a.map((o) => [key(o), o]));
     for (const o of b) {
-      // A size the other reading was told beats one worked out from the bit rate.
-      const old = by.get(key(o)), keep = old?.size && (!o.size || (o.approx && !old.approx));
+      // A size shown stays, unless a stated one comes for a worked-out one: the list must not flicker.
+      const old = by.get(key(o)), keep = old?.size && (!o.size || o.approx || !old.approx);
       by.set(key(o), keep ? { ...o, size: old.size, approx: old.approx } : o);
     }
     const order = { video: 0, audio: 1, subs: 2 };

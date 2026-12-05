@@ -406,13 +406,10 @@ fn recent(req: &Request) -> Arc<OnceCell<Vec<u8>>> {
     all[all.len() - 1].2.clone()
 }
 
-/// The page as already read, or being read now; used once, so a retry always reads it afresh.
+/// The page as already read, or being read now. Kept after the download, so the list offered next time is the
+/// same one; a download that failed forgets it, and its retry reads the page afresh.
 async fn known(tools: &Tools, req: &Request, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
-    let cell = {
-        let mut all = RECENT.lock().unwrap();
-        let at = all.iter().position(|p| p.0 == key(req) && p.1.elapsed() < Duration::from_secs(600));
-        at.map(|i| all.remove(i).2).unwrap_or_default()
-    };
+    let cell = recent(req);
     tokio::select! {
         _ = cancel.cancelled() => Err(Error::Paused),
         j = cell.get_or_try_init(async || read(tools, req, false, cancel).await) => j.cloned(),
@@ -502,6 +499,21 @@ fn container(exts: &[&str]) -> String {
 }
 
 pub async fn download(
+    req: &Request,
+    format: &str,
+    subs: bool,
+    tools: &Tools,
+    st: &Arc<Stats>,
+    cancel: &CancellationToken,
+) -> Result<PathBuf, Error> {
+    let r = download_once(req, format, subs, tools, st, cancel).await;
+    if r.as_ref().is_err_and(|e| !matches!(e, Error::Paused)) {
+        RECENT.lock().unwrap().retain(|p| p.0 != key(req));
+    }
+    r
+}
+
+async fn download_once(
     req: &Request,
     format: &str,
     subs: bool,

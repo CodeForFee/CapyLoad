@@ -147,10 +147,15 @@ async function media(m) {
 }
 
 /** Bilibili keeps its better sizes for accounts: there the app asks with this browser's sign-in. */
+// Only the sign-in: the page rewrites its other cookies every few seconds, and the app keeps one reading per
+// page and cookie, so the list offered stays the same from one look to the next.
+const SIGN_IN = ['SESSDATA', 'bili_jct', 'DedeUserID', 'DedeUserID__ckMd5', 'buvid3', 'buvid4'];
 async function signed(url, headers) {
-  if (!/(^|\.)bilibili\.com$/.test(hostOf(url)) || headers.some(([k]) => /^cookie$/i.test(k))) return headers;
-  const jar = await chrome.cookies.getAll({ url }).catch(() => []);
-  return jar.length ? [...headers, ['Cookie', jar.map((c) => `${c.name}=${c.value}`).join('; ')]] : headers;
+  if (!/(^|\.)bilibili\.com$/.test(hostOf(url))) return headers;
+  const jar = (await chrome.cookies.getAll({ url }).catch(() => [])).filter((c) => SIGN_IN.includes(c.name));
+  jar.sort((a, b) => SIGN_IN.indexOf(a.name) - SIGN_IN.indexOf(b.name));
+  const rest = headers.filter(([k]) => !/^cookie$/i.test(k));
+  return jar.length ? [...rest, ['Cookie', jar.map((c) => `${c.name}=${c.value}`).join('; ')]] : rest;
 }
 const look = async (url) => send({ cmd: 'formats', url, headers: await signed(url, []) });
 

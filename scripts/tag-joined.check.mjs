@@ -22,3 +22,6 @@ const told = [{ height: 1080, size: 50, send: 'player' }], guess = [{ height: 10
 assert.deepEqual([joined(told, guess)[0].size, joined(told, guess)[0].approx, joined(told, guess)[0].send], [50, undefined, 'app']);
 assert.deepEqual([joined(guess, told)[0].size, joined(guess, told)[0].approx], [50, undefined]);
 console.log('tag joined sizes: ok');
+// Two guesses: the one already shown stays.
+assert.equal(joined([{ height: 720, size: 26, approx: true }], [{ height: 720, size: 27, approx: true }])[0].size, 26);
+console.log('tag joined steady: ok');
