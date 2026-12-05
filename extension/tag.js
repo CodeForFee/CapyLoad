@@ -7,6 +7,9 @@
   const MIN_W = 220, MIN_H = 130, GAP = 10;
   const POST = /\/(reel|reels|videos|video|status|shorts|p|clip|clips|embed)\/[\w.-]+|\/watch\/?\?(.*&)?v=|\/bangumi\/play\/(ep|ss)\d+/;
   const gone = new WeakMap(); // video -> the address it was hidden with
+  // Bilibili's own decoder draws into <bwp-video>, run by the page's script: from here it shows no source.
+  const VIDEO = 'video, bwp-video';
+  const source = (v) => v.currentSrc || v.srcObject || (v.localName === 'bwp-video' ? location.href : '');
   const shown = new Map(); // post or stream -> what its panel offered, oldest first
   // These keep controls of their own in the corner; there the bar goes to the middle.
   const MID = /(^|\.)(facebook|youtube|tiktok|bilibili)\.com$/.test(location.hostname);
@@ -22,7 +25,7 @@
     if (main && POST.test(location.href)) return location.href;
     for (let el = v, n = 0; el && n < 30; el = el.parentElement, n++) {
       // Shared with other videos: a link in here may be another one's.
-      if (el.querySelectorAll('video').length > 1) break;
+      if (el.querySelectorAll(VIDEO).length > 1) break;
       const a = [...el.querySelectorAll('a[href]')].find((a) => POST.test(a.href) && a.hostname === location.hostname);
       if (a) return a.href;
     }
@@ -49,8 +52,8 @@
   // ponytail: videos inside a page's own shadow roots are not seen; walk open roots if a site needs it.
   function best() {
     const all = [];
-    for (const v of document.querySelectorAll('video')) {
-      if (v.mediaKeys || !(v.currentSrc || v.srcObject) || gone.get(v) === v.currentSrc) continue; // protected, nothing loaded, hidden
+    for (const v of document.querySelectorAll(VIDEO)) {
+      if (v.mediaKeys || !source(v) || gone.get(v) === source(v)) continue; // protected, nothing loaded, hidden
       const s = seenArea(v) * (under(v) ? 100 : v.paused ? 0.01 : 1);
       if (s) all.push([s, v]);
     }
@@ -59,7 +62,7 @@
 
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (sender.id !== chrome.runtime.id || m.cmd !== 'post') return;
-    const v = best() ?? document.querySelector('video');
+    const v = best() ?? document.querySelector(VIDEO);
     reply((v && post(v)) || location.href);
   });
 
@@ -218,13 +221,13 @@
     };
     tag.onpointerleave = () => clearTimeout(stay);
     away.onclick = () => {
-      if (target) gone.set(target, target.currentSrc);
+      if (target) gone.set(target, source(target));
       hide();
       soon();
     };
     pip.onclick = () => {
       target?.removeAttribute('disablepictureinpicture');
-      (document.pictureInPictureElement ? document.exitPictureInPicture() : target?.requestPictureInPicture())?.catch(() => {});
+      (document.pictureInPictureElement ? document.exitPictureInPicture() : target?.requestPictureInPicture?.())?.catch(() => {});
     };
     document.documentElement.append(host);
   }
@@ -329,7 +332,7 @@
   }
 
   const own = (page) => (page && typeof facebookVideo === 'function' ? facebookVideo(page) : null);
-  const question = (v) => ({ cmd: 'choices', src: v.currentSrc || '', seconds: Number.isFinite(v.duration) ? v.duration : 0, page: post(v), href: location.href, height: Math.min(v.videoWidth, v.videoHeight) });
+  const question = (v) => ({ cmd: 'choices', src: v.currentSrc || '', seconds: Number.isFinite(v.duration) ? v.duration : 0, page: post(v), href: location.href, height: Math.min(v.videoWidth, v.videoHeight) || 0 });
   function warm(v) {
     if (!chrome.runtime?.id) return;
     const q = question(v), id = q.page ?? q.src;
@@ -428,7 +431,7 @@
     target = v;
     host.style.display = 'block';
     if (!host.matches(':popover-open')) host.showPopover();
-    pip.hidden = !document.pictureInPictureEnabled;
+    pip.hidden = !document.pictureInPictureEnabled || v.localName !== 'video';
     root.classList.toggle('near', under(v) && performance.now() - moved < 2600);
     place();
   }

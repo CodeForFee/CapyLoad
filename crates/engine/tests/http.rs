@@ -52,7 +52,7 @@ async fn good_servers() {
     for (i, (kv, size)) in [
         (vec![], 40 * MB),
         (vec![("flaky", "4")], 40 * MB),
-        (vec![("closed", "1")], 40 * MB),
+        (vec![("closed", "1"), ("longest", "62914560")], 100 * MB),
         (vec![("drop", "300000")], 8 * MB),
         (vec![("norange", "1")], 5 * MB),
         (vec![("norange", "1"), ("chunked", "1")], 5 * MB),

@@ -27,6 +27,9 @@ const STALL: Duration = Duration::from_secs(15);
 const CHECKPOINT: Duration = Duration::from_secs(5);
 /// Consecutive failures with no byte of progress in between before giving up.
 const MAX_FAILS: u32 = 12;
+/// The most one request asks of a server that serves only ranges with an end. Bilibili's Akamai copy refuses
+/// any over about 60 MiB as well as an open one.
+const STRETCH: u64 = 32 << 20;
 pub const USER_AGENT: &str = concat!("CapyLoad/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Clone)]
@@ -97,6 +100,8 @@ pub struct Probe {
     pub name: String,
     pub final_url: String,
     pub mime: Option<String>,
+    /// Refused a range without an end: every request names one, and none is long.
+    pub closed: bool,
     resp: Option<Response>,
 }
 
@@ -230,6 +235,7 @@ pub async fn probe(client: &Client, url: &str) -> Result<Probe, Error> {
         },
         final_url,
         mime,
+        closed: !open,
         resp: open.then_some(r),
     })
 }
@@ -371,6 +377,7 @@ async fn stat<F: Future<Output = Result<(u64, Option<String>), Error>>>(
         name: filename::choose(None, url.as_str(), None),
         final_url: url.to_string(),
         mime: None,
+        closed: false,
         resp: None,
     })
 }
@@ -627,6 +634,8 @@ struct Ctx {
     host: String,
     /// The server turned requests away: no more splitting, and each new request asks for everything after its start.
     frugal: AtomicBool,
+    /// Longest range one request may ask for.
+    stretch: Option<u64>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -673,6 +682,7 @@ async fn ranged(
         fatal: Mutex::new(None),
         stop: AtomicBool::new(false),
         frugal: AtomicBool::new(FRUGAL.lock().unwrap().contains(&host)),
+        stretch: p.closed.then_some(STRETCH),
         host,
     });
 
@@ -1002,6 +1012,7 @@ async fn fetch(ctx: &Ctx, n: usize, seg: usize, resp: Option<Response>) -> Resul
     let fresh = resp.is_none();
     // Asking up to the end of the file lets this one response run on through every free piece after it.
     let ask = if ctx.frugal.load(Relaxed) { ctx.total } else { end };
+    let ask = ctx.stretch.map_or(ask, |s| ask.min(pos + s));
     let mut r = match resp {
         Some(r) => Body::Http(r),
         None => tokio::select! {
@@ -1016,7 +1027,11 @@ async fn fetch(ctx: &Ctx, n: usize, seg: usize, resp: Option<Response>) -> Resul
     let mut sink = Sink { disk: &ctx.disk, buf: None, waited: &ctx.waited };
     let (mut t0, mut got) = (Instant::now(), 0u64);
     loop {
-        let Some(c) = next_chunk(&mut r, &ctx.cancel).await? else { return Err(Error::Truncated) };
+        let Some(c) = next_chunk(&mut r, &ctx.cancel).await? else {
+            // A stretch delivered in full: the worker asks for the next one.
+            let whole = bounded && ctx.plan.lock().unwrap().range(seg).0 >= ask;
+            return if whole { Ok(()) } else { Err(Error::Truncated) };
+        };
         ctx.limiter.take(c.len()).await;
         let (off, n, left) = {
             let mut plan = ctx.plan.lock().unwrap();
