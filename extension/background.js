@@ -201,8 +201,8 @@ async function offer(sender, m) {
     need = r.need ?? need;
     const site = (format) => ({ url, kind: 'site', format });
     return [
-      ...(r.formats.length ? r.formats.map((f) => ({ name: f.name, height: f.label, fps: f.fps, ext: f.ext, size: f.size, send: site(f.format) })) : [plain]),
-      ...r.audio.map((a) => ({ group: 'audio', ext: a.ext, kbps: a.kbps, size: a.size, send: site(a.format) })),
+      ...(r.formats.length ? r.formats.map((f) => ({ name: f.name, height: f.label, fps: f.fps, ext: f.ext, size: f.size, approx: f.approx, send: site(f.format) })) : [plain]),
+      ...r.audio.map((a) => ({ group: 'audio', ext: a.ext, kbps: a.kbps, size: a.size, approx: a.approx, send: site(a.format) })),
       ...r.subs.map((x) => ({ group: 'subs', name: x.name, auto: x.auto, ext: 'srt', send: site(x.format) })),
     ];
   };

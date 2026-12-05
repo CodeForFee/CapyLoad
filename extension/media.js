@@ -85,7 +85,9 @@ function match(list, { src, seconds, page }) {
     const same = list.filter((x) => x.meta && x.seconds && near(x));
     if (same.length) return same.length === 1 ? same[0] : null;
   }
-  return list.find((x) => x.stream && (x.url === src || src.startsWith('blob:'))) ?? null;
+  // A player fed by script (blob:) does not say which stream it plays: only when there is no other to choose.
+  const streams = list.filter((x) => x.stream);
+  return streams.find((x) => x.url === src) ?? (src.startsWith('blob:') && streams.length === 1 ? streams[0] : null);
 }
 
 /** Sizes in an HLS master playlist, largest first. `format` is the height limit the app understands. */

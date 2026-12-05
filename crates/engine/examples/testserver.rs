@@ -147,7 +147,12 @@ Content-Length: 0
             k.eq_ignore_ascii_case("range").then(|| v.trim().strip_prefix("bytes=")?.split_once('-'))?
                 .map(|(a, b)| (a.parse::<u64>().unwrap(), b.parse::<u64>().unwrap_or(u64::MAX)))
         });
-        let mut extra = format!("ETag: \"{}\"\r\n", o.get("etag").map(String::as_str).unwrap_or("v1"));
+        // `closed=1`: a range without an end, or none, is refused (Bilibili's Akamai copy).
+        if o.contains_key("closed") && range.is_none_or(|(_, b)| b == u64::MAX) {
+            s.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n").await?;
+            continue;
+        }
+        let mut extra = format!("ETag:\"{}\"\r\n", o.get("etag").map(String::as_str).unwrap_or("v1"));
         if let Some(d) = o.get("disposition") {
             extra += &format!("Content-Disposition: {d}\r\n");
         }

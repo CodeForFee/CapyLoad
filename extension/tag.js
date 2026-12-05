@@ -312,7 +312,11 @@
   function joined(a, b) {
     const key = (o) => (o.group === 'audio' ? `a:${o.ext}` : o.group === 'subs' ? `s:${o.name}` : `v:${o.height || o.name || ''}:${o.fps > 40 ? o.fps : ''}`);
     const by = new Map(a.map((o) => [key(o), o]));
-    for (const o of b) by.set(key(o), { ...o, size: o.size || by.get(key(o))?.size });
+    for (const o of b) {
+      // A size the other reading was told beats one worked out from the bit rate.
+      const old = by.get(key(o)), keep = old?.size && (!o.size || (o.approx && !old.approx));
+      by.set(key(o), keep ? { ...o, size: old.size, approx: old.approx } : o);
+    }
     const order = { video: 0, audio: 1, subs: 2 };
     return [...by.values()].sort((x, y) => order[x.group ?? 'video'] - order[y.group ?? 'video'] || (x.group ? 0 : (y.height || 0) - (x.height || 0) || (y.fps || 0) - (x.fps || 0)));
   }
@@ -360,7 +364,7 @@
     name.textContent = group === 'subs' ? o.name : group === 'audio' ? (o.ext === 'mp3' ? 'MP3' : w.original) : o.name || called(o.height, w);
     const extra = o.fps > 40 ? `${o.fps}fps` : o.auto ? w.autoSub : '';
     if (extra) name.append(el('i', '', extra));
-    const detail = [o.size ? size(o.size) : '', group === 'video' ? (o.height ? `${o.height}p` : '') : o.kbps ? `${o.kbps}kbps` : ''].filter(Boolean).join(' · ');
+    const detail = [o.size ? `${o.approx ? '≈ ' : ''}${size(o.size)}` : '', group === 'video' ? (o.height ? `${o.height}p` : '') : o.kbps ? `${o.kbps}kbps` : ''].filter(Boolean).join(' · ');
     b.append(name, el('span', '', o.ext ? `.${o.ext}` : ''), el('span', '', detail));
     b.onclick = async (e) => {
       // A row that just moved into place under the pointer is not what the press was aimed at.

@@ -135,7 +135,8 @@ fn ytdlp(tools: &Tools, req: &Request) -> Result<Ytdlp, Error> {
         c.args(["--proxy", p]);
     }
     for (k, v) in &req.headers {
-        if k.eq_ignore_ascii_case("referer") {
+        // Bilibili refuses its API to any page but its own, and yt-dlp names that one by itself.
+        if k.eq_ignore_ascii_case("referer") && !bili {
             c.args(["--referer", v]);
         }
     }
@@ -351,6 +352,9 @@ pub struct Choice {
     pub fps: u64,
     pub ext: String,
     pub size: u64,
+    /// The size is worked out from the bit rate, not told by the site.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub approx: bool,
 }
 
 #[derive(serde::Serialize, Debug, PartialEq)]
@@ -359,6 +363,8 @@ pub struct Sound {
     pub ext: String,
     pub kbps: u64,
     pub size: u64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub approx: bool,
 }
 
 #[derive(serde::Serialize, Debug, PartialEq)]
@@ -424,6 +430,7 @@ fn offered(v: &Value) -> Option<Choices> {
         f["filesize"].as_f64().or(f["filesize_approx"].as_f64()).or_else(guess).unwrap_or(0.0) as u64
     };
     let ext = |f: &Value| f["ext"].as_str().unwrap_or("mp4").to_string();
+    let exact = |f: &Value| f["filesize"].is_number();
     // Sorted by yt-dlp, worst first, with the same rules as the download.
     let sound = all.iter().copied().rev().find(|f| f["vcodec"] == "none" && f["acodec"].as_str().is_some_and(|a| a != "none"));
     let mut by: BTreeMap<u64, (u64, &Value)> = BTreeMap::new();
@@ -445,22 +452,23 @@ fn offered(v: &Value) -> Option<Choices> {
             ext: join.map_or(ext(f), |s| container(&[&ext(f), &ext(s)])),
             // Half a size would mislead.
             size: if size(f) == 0 { 0 } else { total },
+            approx: size(f) > 0 && !(exact(f) && join.is_none_or(exact)),
         }
     }).collect();
     if formats.is_empty() {
         let named = |f: &Value| f["vcodec"] != "none" && f["acodec"] != "none" && f["format_id"].as_str().is_some_and(is_id);
         formats.extend(all.iter().rev().filter(|f| named(f)).take(6).map(|f| {
             let id = f["format_id"].as_str().unwrap_or_default();
-            Choice { format: format!("id:{id}"), name: Some(id.to_uppercase()), label: 0, fps: 0, ext: ext(f), size: size(f) }
+            Choice { format: format!("id:{id}"), name: Some(id.to_uppercase()), label: 0, fps: 0, ext: ext(f), size: size(f), approx: size(f) > 0 && !exact(f) }
         }));
     }
     let mut audio = Vec::new();
     if let Some(s) = sound.filter(|_| !own_sound(v)) {
         let kbps = s["abr"].as_f64().or(s["tbr"].as_f64()).unwrap_or(0.0).round() as u64;
-        audio.push(Sound { format: "audio", ext: ext(s), kbps, size: size(s) });
+        audio.push(Sound { format: "audio", ext: ext(s), kbps, size: size(s), approx: size(s) > 0 && !exact(s) });
     }
     if sound.is_some() || all.iter().any(|f| f["acodec"] != "none") {
-        audio.push(Sound { format: "mp3", ext: "mp3".into(), kbps: 0, size: 0 });
+        audio.push(Sound { format: "mp3", ext: "mp3".into(), kbps: 0, size: 0, approx: false });
     }
     let list = |k: &str| v[k].as_object().cloned().unwrap_or_default();
     let (made, auto) = (list("subtitles"), list("automatic_captions"));
@@ -546,10 +554,7 @@ pub async fn download(
         if formats.len() > 1 || format == "mp3" {
             tools.ffmpeg()?; // before spending any bandwidth
         }
-        // Bilibili's copies differ from server to server (validators, refusals) and its Akamai copy refuses an
-        // open range, so many connections over many addresses fail there: yt-dlp asks one server in closed pieces.
-        let plain = formats.iter().all(|f| matches!(f.protocol.as_deref(), Some("http" | "https")) && f.url.is_some());
-        if !plain || is_bilibili(&req.urls[0]) {
+        if !formats.iter().all(|f| matches!(f.protocol.as_deref(), Some("http" | "https")) && f.url.is_some()) {
             break delegate(req, format, tools, &filename::unique(&target), st, cancel).await?;
         }
         let mut jobs = Vec::new();
@@ -799,6 +804,9 @@ mod tests {
         assert_eq!(need("[debug] nothing kept back"), None);
         let c = offered(&json!({"formats":[{"vcodec":"avc1","acodec":"none","height":1080}], "capy_need": {"names": "4K", "premium": true}})).unwrap();
         assert_eq!(c.need.map(|n| n.names), Some("4K".into()));
+        // No file size from the site: worked out from the bit rate, and said so.
+        let c = offered(&json!({"duration": 10.0, "formats":[{"vcodec":"none","acodec":"mp4a","tbr":80.0}, {"vcodec":"avc1","acodec":"none","height":720,"tbr":800.0}]})).unwrap();
+        assert_eq!((c.formats[0].size, c.formats[0].approx, c.audio[0].approx), (1_100_000, true, true));
         assert_eq!(netscape("SESSDATA=a%2Cb; bad=x	y; buvid3=c=d", ".bilibili.com"), "# Netscape HTTP Cookie File
 .bilibili.com	TRUE	/	FALSE	0	SESSDATA	a%2Cb
 .bilibili.com	TRUE	/	FALSE	0	buvid3	c=d
@@ -837,8 +845,8 @@ mod tests {
             {"vcodec":"vp9","acodec":"none","ext":"webm","width":1080,"height":1920,"fps":59.94}],
             "subtitles":{"en":[{"name":"English"}],"live_chat":[{}]}, "automatic_captions":{"vi":[{"name":"Vietnamese"}],"en":[{}],"fr":[{}]}});
         let c = offered(&v).unwrap();
-        let big = Choice { format: "1920".into(), name: None, label: 1080, fps: 60, ext: "mkv".into(), size: 0 };
-        let small = Choice { format: "640".into(), name: None, label: 360, fps: 0, ext: "mp4".into(), size: 1100 };
+        let big = Choice { format: "1920".into(), name: None, label: 1080, fps: 60, ext: "mkv".into(), size: 0, approx: false };
+        let small = Choice { format: "640".into(), name: None, label: 360, fps: 0, ext: "mp4".into(), size: 1100, approx: false };
         assert_eq!(c.formats, [big, small]);
         assert_eq!(c.audio.iter().map(|a| (a.format, a.kbps)).collect::<Vec<_>>(), [("audio", 128), ("mp3", 0)]);
         assert_eq!(c.subs.iter().map(|s| (s.format.as_str(), s.auto)).collect::<Vec<_>>(), [("sub:en", false), ("sub:vi", true)]);
