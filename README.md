@@ -13,6 +13,7 @@
 
 [Download](https://codeforfee.github.io/CapyLoad/download.html) ·
 [Try it online](https://codeforfee.github.io/CapyLoad/) ·
+[What's new](https://codeforfee.github.io/CapyLoad/changes.html) ·
 [Report a problem](https://github.com/CodeForFee/CapyLoad/issues) ·
 [Tiếng Việt](README.vi.md)
 
@@ -22,31 +23,30 @@
 
 ## Overview
 
-CapyLoad splits a file into parts, fetches them over many connections at once, and puts them back together intact. It finds the right number of connections by itself, so there is nothing to tune. Everything it needs is in the installer. There is no account, no tracking and no advertising.
+CapyLoad downloads a file over several connections at once and puts it back together intact. It works out how many connections a server handles well, so there is nothing to tune. A browser extension for Chrome and Edge hands it downloads and adds a download bar to videos. yt-dlp, FFmpeg and QuickJS come inside the installer. There is no account, no tracking and no advertising.
 
 ## Features
 
 **Speed**
-- Up to 128 connections per file. A connection that finishes early takes over half of the largest unfinished part.
-- The number of connections grows while that still helps, and drops when a server asks for less.
-- No speed limit by default. Several mirrors can be used at once, and how many downloads run together adjusts by itself.
+- Up to 128 connections per file. A download starts with one and adds more only while they make it faster; a connection that finishes early takes over half of the longest part still left.
+- Servers that limit requests (HTTP 429) are asked less often instead of being retried in a loop.
+- Several mirrors of the same file can be used together. Speed limits and download hours are optional.
 
 **Reliability**
-- Resumes after a crash or power cut: only data safely written to disk counts as done.
-- Checks that the server still has the same file before continuing. If it changed, CapyLoad asks instead of joining two versions.
-- An expired link can be replaced without losing what is already there.
+- Resumes after a crash or power cut: only data already written to disk counts as done.
+- Before resuming, checks that the server still has the same file. If it has changed, CapyLoad asks instead of joining two versions.
+- A link that has expired can be replaced without losing what was already downloaded.
 
 **Video**
-- A bar on the video itself: choose 4K, Full HD, HD, audio, MP3 or subtitles.
+- A bar on the video in the browser: choose the quality (up to 4K), sound only, MP3 or subtitles. Sizes worked out from the bit rate are shown as "≈".
 - Picture and sound delivered separately are joined without re-encoding.
-- HLS streams and DASH, with the quality you choose.
+- HLS and DASH streams, at the quality you choose.
 
 **Everyday use**
-- Takes over browser downloads in Chrome and Edge, one site at a time if you prefer.
-- A small window when the browser hands over a download, and a list split into video, music, images and files.
-- Queue, schedule, categories, clipboard watching, previews of ZIP contents, sleep or shut down when done.
-- Settings on one page. What the app can work out by itself is not asked of you; speed limit, hours and proxy are under Advanced.
-- Light and dark, Vietnamese and English.
+- Takes over downloads in Chrome and Edge; it can be turned off per site.
+- A small window when a download arrives; a list split into video, music, images and other files.
+- Queue, download hours, categories, clipboard watching, a look inside ZIP files before downloading, and shutting down the computer when everything is done.
+- Light and dark themes, Vietnamese and English.
 
 <div align="center">
 <img src="docs/bar.png" width="640" alt="The download bar on a video, listing qualities and sizes" />
@@ -61,14 +61,15 @@ CapyLoad splits a file into parts, fetches them over many connections at once, a
 | File servers | FTP, FTPS, SFTP |
 | Torrents | Magnet links and `.torrent` files, with file selection |
 | Streams | HLS (`.m3u8`), DASH (`.mpd`) |
-| Video pages | YouTube, Facebook, Instagram, TikTok, X and others known to yt-dlp |
-| Shared links | Public files on Google Drive, Dropbox and OneDrive |
+| Video pages | YouTube, Facebook, Instagram, TikTok, X, Vimeo, Dailymotion, Twitch, SoundCloud, Reddit and other sites yt-dlp supports |
+| Bilibili | bilibili.com and b23.tv links, including bangumi episodes and videos in parts (`?p=2`); bilibili.tv through the bar on the video |
+| Shared links | Public files on Google Drive, Dropbox and OneDrive; files on GitHub |
 
 ## Installation
 
-1. Get the app from the [download page](https://codeforfee.github.io/CapyLoad/download.html) and run it. That page has an illustrated step-by-step guide for the app and the extension.
-2. The installer has no code-signing certificate yet, so Windows may warn you. Choose **More info**, then **Run anyway**.
-3. Later versions are offered inside the app. An update is installed only if its signature is valid.
+1. Get the installer from the [download page](https://codeforfee.github.io/CapyLoad/download.html) and run it. That page walks through the app and the extension step by step.
+2. The installer is not code-signed yet, so Windows SmartScreen may warn you. Choose **More info**, then **Run anyway**.
+3. New versions are offered inside the app and installed only if their signature is valid.
 
 ### Browser extension
 
@@ -76,30 +77,35 @@ CapyLoad splits a file into parts, fetches them over many connections at once, a
 2. Open `chrome://extensions` or `edge://extensions` and turn on **Developer mode**.
 3. Choose **Load unpacked** and select that folder.
 
-This is done once. When the app is updated, from its window or from the extension's own button, the extension renews itself.
-The download page also has the extension as a zip file; a copy loaded from there does not update by itself.
+This is needed once: the extension renews itself whenever the app is updated. A copy loaded from the zip on the download page does not.
 
 ## Performance
 
-| Test | CapyLoad | aria2 `-x16` |
-|---|---:|---:|
-| 512 MB, simulated server, 100 ms delay, 3 MB/s per connection | **3.4 s** | 11.7 s |
+Measured on real servers:
 
-CapyLoad is ahead when a server limits each connection and allows many of them. When a server allows only one or two, it performs like any other client. No program can exceed your line or a server's own limits.
+| Download | Result |
+|---|---|
+| 105 MB from a server that limits requests (HTTP 429) | 7 s, against 76 s before the request limit was respected (0.3.2) |
+| Google's CDN | 31 MB/s, against 27 MB/s when connections were added before the first ones had sped up (0.3.3) |
+| Bilibili, 121 MB at 1080p, picture and sound joined | 4.9 s (0.3.4) |
 
-Started in the tray, the app uses about 5 MB of memory: the interface is loaded only when you open the window.
+On a simulated server with 100 ms of delay and 3 MB/s per connection, a 512 MB file took 3.4 s, against 11.7 s for aria2 with 16 connections (measured with version 0.2.0).
+
+CapyLoad gains most when a server limits each connection but allows many. When a server allows only one or two, it is as fast as any other client: no program can go beyond your connection or a server's own limits.
 
 ## Privacy and security
 
-- The app contacts GitHub to look for updates. Otherwise it connects only where your downloads require.
-- Saved passwords and cookies are encrypted with Windows DPAPI.
+- The app connects to GitHub to look for updates to itself and to yt-dlp. Otherwise it connects only where your downloads go. DNS over HTTPS (Cloudflare, 1.1.1.1) is used only if you turn it on.
+- Saved passwords and cookies are encrypted with Windows DPAPI and dropped once a download has finished.
+- The extension sends the app the address of what you download and the headers needed to repeat the request. On Bilibili it adds only your sign-in cookies, so the qualities your account allows are available.
 - Finished files carry the Windows "downloaded from the Internet" mark, so Defender and SmartScreen still check them.
 - The browser talks to the app through a named pipe that only your Windows account can open.
 
 ## Limitations
 
-- Windows 10 and 11, 64-bit. The extension supports Chrome and Edge.
-- DRM-protected video is not supported, and CapyLoad does not bypass CAPTCHAs or paid limits.
+- Windows 10 and 11, 64-bit. The extension works in Chrome and Edge.
+- DRM-protected video is not supported. CapyLoad does not get around CAPTCHAs, paywalls or a site's own limits: Bilibili's 1080P+, 4K and 60 fps need your own premium account.
+- bilibili.tv lets only a browser read its pages, so its videos are downloaded through the bar, at the qualities its player has loaded.
 - Video sites change often. If one stops working, please [report it](https://github.com/CodeForFee/CapyLoad/issues).
 
 Please download only what you have the right to keep.
@@ -110,7 +116,7 @@ Requirements: Windows, [Rust](https://rustup.rs) (stable, MSVC), Visual Studio B
 
 ```powershell
 pnpm install
-pnpm tools        # yt-dlp, FFmpeg and QuickJS, verified by hash
+pnpm tools        # yt-dlp, FFmpeg and QuickJS, checked against pinned hashes
 pnpm tauri dev
 ```
 
@@ -119,30 +125,19 @@ Tests:
 ```powershell
 cargo test --workspace
 node scripts/test-media.mjs
+node scripts/tag-joined.check.mjs
 ```
 
-Tests that use the real network are marked `ignored`.
+Tests that need the real network are marked `ignored`.
 
 | Folder | Contents |
 |---|---|
-| `crates/engine` | Download engine, independent of Tauri |
+| `crates/engine` | Download engine, independent of Tauri; `capy` is its command-line client |
 | `src-tauri` | Windows app: tray, browser bridge, updates |
 | `ui` | Interface, Svelte 5 |
 | `extension` | Chrome and Edge extension, Manifest V3 |
-| `docs` | Website and download page. `pnpm demo` rebuilds the working copy of the app shown there |
-
-<details>
-<summary>Releasing</summary>
-
-1. Raise the version in `Cargo.toml`, `src-tauri/tauri.conf.json`, `package.json` and `extension/manifest.json`.
-2. Run `pnpm release "What changed"`, then the `gh release create` command it prints.
-3. Push `docs` to `main` only once the release is published: the download page links straight to its installer.
-
-`latest.json` in the release is where installed copies look for a new version and its signature. Do not delete it.
-
-The signing key stays outside the repository. Without it, installed copies can no longer be updated.
-
-</details>
+| `docs` | Website, download page and what's new; `pnpm demo` rebuilds the working copy of the app shown there |
+| `scripts` | Tools download, release build, extension checks |
 
 ## Acknowledgements
 
