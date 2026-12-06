@@ -116,6 +116,18 @@ async function remember(tabId, m) {
   await chrome.storage.session.set({ [key]: next });
   count(tabId);
 }
+/** What the first bytes of a file say it is, for tracks whose address does not (`probe`). Asked once per file. */
+const tracks = new Map();
+async function track(m) {
+  if (!m.probe) return m;
+  if (!tracks.has(m.url)) {
+    const head = await fetch(m.url, { headers: { Range: 'bytes=0-4095' } }).then((r) => r.arrayBuffer(), () => null);
+    tracks.set(m.url, head && trackInfo(new Uint8Array(head)));
+    if (tracks.size > 200) tracks.delete(tracks.keys().next().value);
+  }
+  const t = tracks.get(m.url);
+  return t && { ...m, ...t };
+}
 // Two quick writes must not overwrite each other.
 let chain = Promise.resolve();
 chrome.webRequest.onHeadersReceived.addListener(
@@ -124,7 +136,7 @@ chrome.webRequest.onHeadersReceived.addListener(
     const h = Object.fromEntries(d.responseHeaders.map((x) => [x.name.toLowerCase(), x.value ?? '']));
     const m = identify(d.url, h['content-type'] ?? '', h['content-length'], h['content-range']);
     if (!m) return;
-    chain = chain.then(() => remember(d.tabId, m)).catch(() => {});
+    chain = chain.then(() => track(m)).then((t) => t && remember(d.tabId, t)).catch(() => {});
   },
   { urls: ['http://*/*', 'https://*/*'], types: ['media', 'xmlhttprequest', 'other', 'object'] },
   ['responseHeaders'],
@@ -165,7 +177,7 @@ const origin = (sender) => [['Referer', sender.url ?? ''], ['User-Agent', naviga
 async function tagConfig(tab) {
   const o = await options();
   await loadWords((await chrome.storage.local.get('lang')).lang);
-  const keys = ['tagGet', 'tagHide', 'tagPip', 'pick', 'looking', 'sent', 'notSent', 'noVideo', 'noAppShort', 'secVideo', 'secAudio', 'secSubs', 'best', 'original', 'mobile', 'autoSub', 'back', 'oldApp', 'needLogin', 'needPremium'];
+  const keys = ['tagGet', 'tagHide', 'tagPip', 'pick', 'looking', 'sent', 'notSent', 'noVideo', 'noAppShort', 'secVideo', 'secAudio', 'secSubs', 'best', 'original', 'mobile', 'autoSub', 'back', 'oldApp', 'needLogin', 'needPremium', 'playFirst', 'playerOnly'];
   const words = Object.fromEntries(keys.map((k) => [k, tr(k)]));
   return { on: !tab.incognito && o.on && o.tag && !o.skipHosts.includes(hostOf(tab.url)), words };
 }
@@ -197,6 +209,9 @@ async function offer(sender, m) {
   const key = `tab${tab.id}`;
   const x = match((await chrome.storage.session.get(key))[key] ?? [], m);
   let title = tab.title ?? '', old = false, need = null;
+  // Pages that turn the app away (bilibili.tv): only what the player itself loads, and no waiting for the app.
+  const shut = /(^|\.)bilibili\.tv$/.test(hostOf(m.page ?? tab.url));
+  const own = (x) => choices(x, m.height, shut ? title.replace(/\s*-\s*BiliBili$/i, '') : null);
   const ofPage = async (url) => {
     const r = await look(url);
     const plain = { height: 0, send: { url, kind: 'site' } };
@@ -212,7 +227,7 @@ async function offer(sender, m) {
     ];
   };
   const ofEntry = async () => {
-    if (x?.kind !== 'hls') return x ? choices(x, m.height) : [];
+    if (x?.kind !== 'hls') return x ? own(x) : [];
     const text = await fetch(x.url).then((r) => (r.ok ? r.text() : ''), () => '');
     const send = { url: x.url, kind: 'hls', name: (tab.title || '').slice(0, 120) || null };
     const list = variants(text).map((v) => ({ height: v.height, send: { ...send, format: v.format } }));
@@ -222,16 +237,17 @@ async function offer(sender, m) {
     const page = x?.page ?? m.page;
     // Pointing at the button: the app reads the page now, so the press and the download find it ready.
     if (m.warm) {
-      if (isHttp(page)) look(page).catch(() => {});
+      if (isHttp(page) && !shut) look(page).catch(() => {});
       return { ok: true, page };
     }
     // First look: only what is known without waiting.
     if (m.quick) {
       const now = isHttp(page) && (await ofPlayer(sender, page));
       if (now) return { ...now, final: true };
-      const seen = x?.meta ? choices(x, m.height) : [];
-      return { ok: seen.length > 0, title, options: seen, page };
+      const seen = x?.meta ? own(x) : [];
+      return { ok: seen.length > 0, title, options: seen, page, final: shut && seen.length > 0, hint: shut ? 'playerOnly' : null };
     }
+    if (shut) return x ? { ok: true, title, options: await ofEntry(), hint: 'playerOnly' } : { ok: false, error: 'playFirst' };
     let options = isHttp(page) ? await ofPage(page) : [];
     const read = options.length > 0 && !old;
     if (!options.length) options = await ofEntry();

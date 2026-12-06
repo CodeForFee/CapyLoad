@@ -209,6 +209,16 @@ fn need(stderr: &str) -> Option<Need> {
     Some(Need { names: names.trim().chars().take(200).collect(), premium: !why.contains("login") })
 }
 
+/// bilibili.tv drops connections that are not a browser's, before any page or API answer.
+fn shut_out(url: &str, e: Error) -> Error {
+    match e {
+        Error::Other(m) if on(url, &["bilibili.tv"]) && ["forcibly closed", "Connection aborted", "Precondition Failed"].iter().any(|s| m.contains(s)) => {
+            Error::Other("bilibili.tv lets only a browser in: open the video there and download it with the CapyLoad bar on it".into())
+        }
+        e => e,
+    }
+}
+
 /// Everything about one video. `careful` skips the short cuts, for when what they gave did not work.
 async fn read(tools: &Tools, req: &Request, careful: bool, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
     let url = &req.urls[0];
@@ -232,7 +242,7 @@ async fn read(tools: &Tools, req: &Request, careful: bool, cancel: &Cancellation
         }
     }
     if !is_bilibili(url) {
-        return Ok(extract(tools, req, &["-J", "--no-playlist"], cancel).await?.stdout);
+        return Ok(extract(tools, req, &["-J", "--no-playlist"], cancel).await.map_err(|e| shut_out(url, e))?.stdout);
     }
     // Only a talkative run says which qualities need an account.
     let out = extract(tools, req, &["-J", "--no-playlist", "-v"], cancel).await?;
@@ -833,6 +843,9 @@ mod tests {
         assert_eq!(whole("https://www.youtube.com/watch?v=1&p=2"), "https://www.youtube.com/watch?v=1&p=2");
         let l = entries(&json!({"title": "Course", "entries": [{"url": "https://www.bilibili.com/video/BV1x?p=1"}, {"url": "https://h/b", "title": "Own"}, {"url": "file:///c"}]}));
         assert_eq!(l.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Course · 1", "Own"]);
+        let refused = Error::Other("[BiliIntl] 1: Unable to download webpage: ('Connection aborted.', ConnectionResetError(10054, 'An existing connection was forcibly closed'".into());
+        assert!(shut_out("https://www.bilibili.tv/en/play/1/2", refused).to_string().contains("CapyLoad bar"));
+        assert!(shut_out("https://www.youtube.com/watch?v=1", Error::Other("forcibly closed".into())).to_string().contains("forcibly"));
         assert!(is_bilibili("https://b23.tv/x") && is_bilibili("https://m.bilibili.com/video/BV1") && !is_bilibili("https://notbilibili.com/"));
     }
 

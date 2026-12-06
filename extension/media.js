@@ -4,6 +4,8 @@ const STREAM = /mpegurl|dash\+xml/i;
 // Delivered in ways a plain request cannot repeat; the "this page" button handles these sites.
 const PAGE_ONLY = /(^|\.)(googlevideo\.com|youtube\.com)$/;
 const META_CDN = /(^|\.)(fbcdn\.net|cdninstagram\.com)$/;
+// bilibili.tv's files: its pages turn apps away, but the picture and sound the player reads can be fetched.
+const BSTAR = /^upos-[\w-]*bstar[\w-]*\.(akamaized\.net|bilivideo\.com)$/;
 
 /** Facebook and Instagram describe every track in the `efg` parameter. */
 function efg(u) {
@@ -41,6 +43,12 @@ function identify(url, type, length, range) {
     return { key: `meta:${id}`, meta: true, part, page, url: u.href, height, seconds: d.duration_s ?? 0, type, kind: 'http', site: /instagram/i.test(tag + u.hostname) ? 'Instagram' : 'Facebook', id: String(id) };
   }
 
+  // bilibili.tv reads whole picture and sound files a piece at a time. The address names the episode; which
+  // track it is, and its size, the file's first bytes say (`trackInfo`), so `probe` asks for them first.
+  const bstar = BSTAR.test(u.hostname) && path.match(/\/([^/]+)-\d+-\w+\.m4s$/);
+  if (bstar && /^(video|audio)\//i.test(type)) {
+    return { key: `bstar:${bstar[1]}`, meta: true, probe: true, part: 'video', page: null, url, height: 0, seconds: 0, type, kind: 'http', site: 'Bilibili', id: bstar[1] };
+  }
   // Pieces of a stream are useless one by one.
   if (/\.(ts|m4s|cmfv|cmfa|aac)$/i.test(path)) return null;
   const total = Number(range?.split('/')[1] || length || 0);
@@ -75,6 +83,8 @@ function plan(x) {
 
 /** Which of the tab's entries is this video element playing? Null when that cannot be told. */
 function match(list, { src, seconds, page }) {
+  // On bilibili.tv the tracks name no page: the newest is the episode that started playing last.
+  if (/^https?:\/\/([\w-]+\.)?bilibili\.tv\//.test(page ?? '')) return list.find((x) => x.key.startsWith('bstar:')) ?? null;
   const direct = list.find((x) => !x.meta && !x.stream && (x.url === src || x.key === src.split('?')[0]));
   if (direct) return direct;
   const post = page?.match(/\/(?:reel|reels|videos)\/(?:[^/?]+\/)?(\d{6,})|[?&]v=(\d{6,})/);
@@ -98,9 +108,9 @@ function variants(text) {
 }
 
 /** What can be downloaded from a captured entry without asking its page. `playing`: the size on screen, for tracks that do not name theirs. */
-function choices(x, playing = 0) {
+function choices(x, playing = 0, title = null) {
   if (!x.meta) return [{ height: 0, size: x.total, send: { url: x.url, kind: x.kind } }];
-  const name = `${x.site} ${x.id.slice(-6)}.mp4`;
+  const name = title ? `${title.slice(0, 120)}.mp4` : `${x.site} ${x.id.slice(-6)}.mp4`;
   const out = [];
   if (x.audio) for (const [h, url] of Object.entries(x.video?.all ?? {})) out.push({ height: +h || playing, send: { url, audio: x.audio.url, kind: 'http', name } });
   if (x.full) out.push({ height: x.full.height || playing, send: { url: x.full.url, kind: 'http', name } });
@@ -134,4 +144,20 @@ function fromYouTube({ list, subs }, url) {
   }
   for (const s of subs.filter((s) => /^[A-Za-z0-9-]{1,24}$/.test(s.lang)).slice(0, 30)) out.push({ group: 'subs', name: s.name, auto: s.auto, ext: 'srt', send: site(`sub:${s.lang}`) });
   return out;
+}
+
+/** Picture (with its short side) or sound, from the start of an MP4 file; null when its header is not there. */
+function trackInfo(b) {
+  const at = (tag) => {
+    for (let i = 0; i + 4 <= b.length; i++) if (b[i] === tag.charCodeAt(0) && b[i + 1] === tag.charCodeAt(1) && b[i + 2] === tag.charCodeAt(2) && b[i + 3] === tag.charCodeAt(3)) return i;
+    return -1;
+  };
+  const u32 = (i) => (i + 4 <= b.length ? ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0 : 0);
+  const h = at('hdlr');
+  const kind = h < 0 ? '' : String.fromCharCode(...b.slice(h + 12, h + 16));
+  if (kind === 'soun') return { part: 'audio', height: 0 };
+  if (kind !== 'vide') return null;
+  // tkhd ends with the width and height, 16.16 fixed point; version 1 has longer times before them.
+  const t = at('tkhd'), w = t < 0 ? 0 : t + (b[t + 4] === 1 ? 92 : 80);
+  return { part: 'video', height: t < 0 ? 0 : Math.min(u32(w) >>> 16, u32(w + 4) >>> 16) };
 }

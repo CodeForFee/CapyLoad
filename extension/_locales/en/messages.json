@@ -3,6 +3,8 @@
   "updating": { "message": "Updating, the app will restart…" },
   "updateFailed": { "message": "Could not update" },
   "oldApp": { "message": "Update the CapyLoad app to 0.2.2 to choose a quality." },
+  "playFirst": { "message": "Play the video for a moment, then open this again." },
+  "playerOnly": { "message": "Only the sizes the player has loaded: pick another quality in the player to add it here." },
   "needLogin": { "message": "$1: sign in to Bilibili in this browser, then open this list again." },
   "needPremium": { "message": "$1: only for Bilibili premium (大会员) accounts." },
   "tagGet": { "message": "Download" },

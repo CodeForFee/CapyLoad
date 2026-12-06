@@ -6,7 +6,7 @@ import vm from 'node:vm';
 
 const ctx = vm.createContext({ URL, atob });
 for (const f of ['media.js', 'facebook.js']) vm.runInContext(readFileSync(join(import.meta.dirname, '..', 'extension', f), 'utf8'), ctx);
-const { identify, merge, plan, match, variants, choices, fromYouTube, facebookFind, facebookRows } = ctx;
+const { identify, merge, plan, match, variants, choices, fromYouTube, facebookFind, facebookRows, trackInfo } = ctx;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 const fb = (tag, id, extra = '') =>
@@ -100,4 +100,20 @@ const s1 = merge([], hls(1)), s2 = merge(s1, hls(2));
 assert.equal(match(s1, { src: 'blob:x', seconds: 9 }).url, 'https://h/v1/index.m3u8');
 assert.equal(match(s2, { src: 'blob:x', seconds: 9 }), null);
 assert.equal(match(s2, { src: 'https://h/v1/index.m3u8', seconds: 9 }).url, 'https://h/v1/index.m3u8');
+// bilibili.tv: the tracks its player reads, told apart by their first bytes (real headers, cut short).
+const head = (b64) => new Uint8Array(Buffer.from(b64, 'base64'));
+assert.deepEqual(plain(trackInfo(head('AAAAIGZ0eXBpc29tAAACAGlzb21pc28ybXA0MWlzbzUAAAOtbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAV6hoAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/////wAAAmd0cmFrAAAAXHRraGQAAAAHAAAAAAAAAAAAAAABAAAAAAAV6hoAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAA1VVVQHgAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAAAAAAKcAABAAAAAAHfbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAA+gAAAAABVxAAAAAAANWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABCZW50bzQgVmlkZW8gSGFuZGxlcgAAAAGCbWluZgAAABR2bWhk'))), { part: 'video', height: 480 });
+assert.deepEqual(plain(trackInfo(head('AAAAJGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDFpc281AAADGG1vb3YAAABsbXZoZAAAAAAAAAAAAAAAAAAAA+gAFeqrAAEAAAEAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP////8AAAHKdHJhawAAAFx0a2hkAAAABwAAAAAAAAAAAAAAAgAAAAAAFeqrAAAAAAAAAAAAAAABAQAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAJGVkdHMAAAAcZWxzdAAAAAAAAAABAAAAAAAAAAAAAQAAAAABQm1kaWEAAAAgbWRoZAAAAAAAAAAAAAAAAAAAu4AAAAAAVcQAAAAAADVoZGxyAAAAAAAAAABzb3VuAAAAAAAAAAAAAAAAQmVudG80IFNvdW5kIEhhbmRsZXIAAAAA5W1pbmYAAAAQc21oZA=='))), { part: 'audio', height: 0 });
+assert.equal(trackInfo(new Uint8Array(64)), null);
+const cdn = (id) => `https://upos-bstar1-mirrorakam.akamaized.net/iupxcodeboss/he/3f/n2408ep-1-${id}.m4s?e=x&deadline=1`;
+const tv = identify(cdn('231220110000'), 'video/mp4', '9', 'bytes 0-0/26231632');
+assert.equal(tv.key, 'bstar:n2408ep');
+assert.equal(tv.probe, true);
+assert.equal(identify('https://upos-sz-mirrorcos.bilivideo.com/x/n1-1-30080.m4s', 'video/mp4', '9', null), null, 'bilibili.com pieces stay out');
+const ep = merge(merge([], { ...tv, part: 'video', height: 480 }), { ...identify(cdn('2a1301000023'), 'video/mp4', '9', null), part: 'audio', height: 0 });
+const page = 'https://www.bilibili.tv/en/play/1000677/10098299?bstar_from=x';
+assert.equal(match(ep, { src: 'blob:z', seconds: 0, page }).key, 'bstar:n2408ep');
+assert.equal(match(ep, { src: 'blob:z', seconds: 0, page: 'https://www.bilibili.com/video/BV1' }), null);
+const tvRows = choices(match(ep, { src: 'blob:z', seconds: 0, page }), 480, 'Black Clover E1');
+assert.deepEqual(plain(tvRows), [{ height: 480, send: { url: cdn('231220110000'), audio: cdn('2a1301000023'), kind: 'http', name: 'Black Clover E1.mp4' } }]);
 console.log('media rules ok');

@@ -26,9 +26,9 @@ pub struct Link {
     pub login: Option<(String, String)>,
 }
 
-const SITES: [&str; 15] = [
+const SITES: [&str; 16] = [
     "youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "tiktok.com", "facebook.com", "fb.watch", "instagram.com",
-    "twitter.com", "x.com", "twitch.tv", "bilibili.com", "b23.tv", "soundcloud.com", "reddit.com",
+    "twitter.com", "x.com", "twitch.tv", "bilibili.com", "b23.tv", "bilibili.tv", "soundcloud.com", "reddit.com",
 ];
 
 fn is_site(host: &str) -> bool {
@@ -151,7 +151,7 @@ mod tests {
         assert_eq!(u("webdavs://h/a.zip"), "https://h/a.zip");
         assert_eq!(u("ipfs://bafy/a"), "https://dweb.link/ipfs/bafy/a");
         // Bilibili: short links, episodes, parts, and pages in another language.
-        for s in ["https://b23.tv/AbC12x", "https://www.bilibili.com/bangumi/play/ep21495", "https://m.bilibili.com/video/BV1uT1QzbEmM"] {
+        for s in ["https://b23.tv/AbC12x", "https://www.bilibili.tv/en/play/1000677/10098299", "https://www.bilibili.tv/vi/video/4801837602576896", "https://www.bilibili.com/bangumi/play/ep21495", "https://m.bilibili.com/video/BV1uT1QzbEmM"] {
             assert_eq!(k(s), Kind::Site, "{s}");
         }
         assert_eq!(u("https://www.bilibili.com/zh-Hans/video/BV1uT1QzbEmM/?p=2"), "https://www.bilibili.com/video/BV1uT1QzbEmM/?p=2");

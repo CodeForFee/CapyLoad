@@ -21,6 +21,8 @@
     const tiktok = /(^|\.)tiktok\.com$/.test(location.hostname) && v.closest('[id^="xgwrapper-"]')?.id.match(/-(\d{10,})$/);
     if (tiktok) return `https://www.tiktok.com/@_/video/${tiktok[1]}`;
     // Here the address bar is right, and the links around the player lead to other videos.
+    // bilibili.tv names the series in the address; the episode playing is the one marked in the list.
+    if (/(^|\.)bilibili\.tv$/.test(location.hostname)) return document.querySelector('a.ep-item--active[href]')?.href ?? location.href;
     const main = /(^|\.)youtube\.com$/.test(location.hostname) ? !v.closest('#inline-preview-player, ytd-video-preview') : /(^|\.)bilibili\.com$/.test(location.hostname) && !!v.closest('#bilibili-player');
     if (main && POST.test(location.href)) return location.href;
     for (let el = v, n = 0; el && n < 30; el = el.parentElement, n++) {
@@ -353,6 +355,7 @@
     }
     if (waiting) parts.push(el('div', 'wait'));
     if (r.need) parts.push(el('p', 'note', (r.need.premium ? w.needPremium : w.needLogin).replace('$1', r.need.names)));
+    if (r.hint) parts.push(el('p', 'note', w[r.hint]));
     if (r.old) parts.push(el('p', 'note', w.oldApp));
     frame(r.title, ...parts);
     listed = performance.now();
