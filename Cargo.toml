@@ -6,6 +6,14 @@ members = ["crates/engine", "src-tauri"]
 version = "0.3.5"
 edition = "2024"
 
+# Test and development builds: line numbers for our own code, none of the debug info of the hundreds of
+# libraries under it, which was most of target/ (10-20 GB a checkout).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "fat"
 codegen-units = 1
